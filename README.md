@@ -98,21 +98,29 @@ npm install
 | `npm run format` / `npm run format:check`          | Prettier.                                                                                                                                                                        |
 | `npm run typecheck`                                | `tsc --noEmit` no core, nos motores, no adaptador, no app e no e2e.                                                                                                              |
 | `npm run docs:api`                                 | Referência da API do core e dos motores com TypeDoc, em `docs/api`.                                                                                                              |
-| `npm run release`                                  | Publica os pacotes no npm (veja [Publicação](#publicação)).                                                                                                                      |
+| `npm run release -- --dry-run`                     | Mostra os arquivos que seriam empacotados no npm após o build.                                                                                                                   |
 
 Os testes end-to-end usam só roles e atributos `data-*`; `DEMO_URL` (ou `DEMO_COMMAND` e `DEMO_PORT`) permite rodá-los contra outro servidor.
+
+## Demo no GitHub Pages
+
+O workflow [pages.yml](.github/workflows/pages.yml) compila o demo em cada push na `main` e publica `dist/demo-angular/browser`. A fonte do site em **Settings → Pages** deve ser **GitHub Actions**. Depois de habilitar a fonte, o primeiro deploy também pode ser iniciado em **Actions → Demo no GitHub Pages → Run workflow**.
+
+[Abrir o demo](https://lucasdornelasv.github.io/split-window-js/) · [Modos e animação](https://lucasdornelasv.github.io/split-window-js/#/modos) · [Playground](https://lucasdornelasv.github.io/split-window-js/#/playground)
 
 ## Publicação
 
 Os pacotes são publicados no npm na organização [`@split-window`](https://www.npmjs.com/org/split-window), todos com a mesma versão.
 
-1. `npm run version:set -- 0.2.0`, atualize o `CHANGELOG.md` e rode `npm install`.
-2. Faça o commit, crie a tag `v0.2.0` e envie: `git push origin main --tags`.
-3. O workflow [release.yml](.github/workflows/release.yml) roda lint, typecheck, testes e builds e publica com provenance (`npm run release`), na ordem core → motores de animação → Angular. Tags com sufixo (`v0.2.0-beta.1`) vão para a dist-tag `next`.
+1. Rode `npm run version:set -- <versão>`, atualize o `CHANGELOG.md` e rode `npm install` para sincronizar o lockfile.
+2. Faça o commit e envie a `main`. Crie e envie a tag correspondente à versão. Por exemplo, `git tag v0.7.0 && git push origin v0.7.0`.
+3. O workflow valida a versão de todos os pacotes, roda lint, checagem de tipos, testes e builds e publica com provenance, na ordem core → motores de animação → Angular. [Workflow de release](.github/workflows/release.yml)
 
-Autenticação do workflow, uma das duas:
+| Formato da tag  | Exemplo         | Canal no npm |
+| --------------- | --------------- | ------------ |
+| `vX.Y.Z`        | `v0.7.0`        | `latest`     |
+| `vX.Y.Z-beta.N` | `v0.8.0-beta.1` | `next`       |
 
-- **Token**: crie no npmjs.com um _granular access token_ com escrita no escopo `@split-window` e salve como secret `NPM_TOKEN` no repositório (**Settings → Secrets and variables → Actions**). Funciona desde a primeira publicação.
-- **Trusted publishing** (sem segredo guardado): em cada pacote no npmjs.com, em **Settings → Trusted publishing**, cadastre o repositório `lucasdornelasv/split-window-js` e o workflow `release.yml`. O pacote precisa existir, então serve a partir da segunda versão (a primeira vai pelo token ou à mão). Quando os dois estão disponíveis, vale o trusted publishing, e o secret pode ser apagado.
+O workflow usa **Trusted Publishing**. Nas configurações de cada um dos quatro pacotes no npm, habilite **Allow publishing** para o repositório `lucasdornelasv/split-window-js` e o workflow `release.yml`. Revise os tokens e as permissões de publicação no npm para restringir outros caminhos de publicação.
 
-Publicação manual: `npm login`, os builds (`npm run build:core && npm run build:engines && npm run build:angular`) e `npm run release` (ou `npm run release -- --dry-run` para conferir). O `@split-window/angular` sai de `packages/angular/dist`; publicar direto de `packages/angular` é bloqueado. Versões que já estão no npm são puladas, então dá para rodar de novo depois de uma falha.
+Para conferir localmente o conteúdo dos pacotes, rode `npm run build` e `npm run release -- --dry-run`. O pacote Angular é publicado de `packages/angular/dist`. Se uma publicação falhar no meio, execute novamente o mesmo workflow. As versões que já estiverem no npm serão puladas.

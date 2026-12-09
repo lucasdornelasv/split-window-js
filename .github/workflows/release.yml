@@ -1,13 +1,11 @@
 name: Release
 
-# Publishes the packages to npm when a version tag (v0.1.0, v0.2.0-beta.1...) is pushed.
-# Authentication: npm trusted publishing (OIDC), configured on each package's settings page
-# on npmjs.com, or, while it is not configured, the NPM_TOKEN secret (a granular token with
-# write access to the @split-window scope). OIDC wins when both are available.
-# Prereleases go to the "next" dist-tag.
+# Publishes stable and beta releases through npm Trusted Publishing (OIDC).
 on:
   push:
-    tags: ['v*.*.*']
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
 
 permissions:
   contents: read
@@ -23,13 +21,9 @@ jobs:
           node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
+      - name: Validate the release tag and package versions
+        run: npm run release -- --check
       - run: npm ci
-      - name: Tag matches the package versions
-        run: |
-          version=$(node -p "require('./packages/core/package.json').version")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME, mas os pacotes estão em $version"; exit 1
-          fi
       - run: npm run build:core
       - run: npm run build:engines
       - run: npm run lint
@@ -37,11 +31,4 @@ jobs:
       - run: npm test
       - run: npm run build:angular
       - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            npm run release -- --provenance --tag next
-          else
-            npm run release -- --provenance
-          fi
+        run: npm run release
