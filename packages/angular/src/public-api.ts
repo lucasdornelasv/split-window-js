@@ -125,6 +125,7 @@ export type {
   SplitBodyPlacement,
   SplitBackdropInput,
   SplitBackdropOptions,
+  SplitScrollLock,
   SplitAnimationPhaseOptions,
   SplitAnimationPhases,
   SplitAnimationPreset,

@@ -87,3 +87,17 @@ Tanto `stack.max` quanto `tabs.max` aceitam um número ou uma função que retor
 Passe `panelKey` para endereçar diretamente um Painel. `ref.moveTo(panelKey)` transfere um Content preservando sua instância. O menu de três pontos transfere o Painel inteiro. Ele lista os outros Containers pelo `name` ou pela chave. O novo Container fornece o modo, o backdrop e a configuração de animação, enquanto o Painel mantém sua chave e suas abas.
 
 Se movimentar um Content abrir o Painel de destino ou fechar o de origem, o Painel correspondente executa `show` ou `hide`. Um Painel que permanece aberto muda de posição imediatamente. Os eventos de transição identificam o Painel e o Container.
+
+## Bloqueio de rolagem
+
+`scrollLock` pode ser definido pelo modo e sobrescrito nas opções do Container. O padrão `false` mantém a rolagem habilitada. `'parent'` bloqueia o ancestral rolável mais próximo da `div` registrada. Se não houver um ancestral rolável, a janela continua livre. `'window'` bloqueia a rolagem da janela. A área de conteúdo do Painel continua rolável.
+
+Uma área compartilhada por vários Painéis fica bloqueada até o último terminar de fechar. Ao mover um Painel, aplica-se a configuração do Container de destino. O bloqueio pode ser usado com ou sem backdrop.
+
+```ts
+registry.registerContainer('detalhes', host, {
+  mode: 'dialog',
+  scrollLock: 'window',
+  backdrop: { blur: 8 },
+});
+```

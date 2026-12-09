@@ -27,6 +27,7 @@ const BEHAVIOR_KEYS = [
   'label',
   'name',
   'openPreference',
+  'scrollLock',
 ] as const;
 
 function pickBehavior(source: object | undefined, extra: readonly string[] = []) {

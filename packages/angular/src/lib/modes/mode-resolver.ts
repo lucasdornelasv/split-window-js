@@ -11,6 +11,7 @@ import {
   type SplitBackdropOptions,
   type SplitBodySide,
   type SplitContainerLayout,
+  type SplitScrollLock,
 } from '@split-window/core';
 import type { SplitAnimationEngineInput } from '../animation/animation-engine';
 import { SPLIT_CONTAINER_DEFAULTS, SPLIT_WINDOW_CONFIG, SPLIT_WINDOW_MODES } from '../tokens';
@@ -43,6 +44,7 @@ export interface SplitResolvedMode {
   readonly layout: SplitContainerLayout;
   readonly position: SplitContainerPosition;
   readonly backdrop: Required<SplitBackdropOptions> | null;
+  readonly scrollLock: SplitScrollLock;
   readonly side: SplitBodySide;
   readonly size: string | null;
   readonly pushTarget: HTMLElement | string | null;
@@ -163,6 +165,7 @@ export class SplitModeResolver {
             viewport:
               kind === 'body' || (layout === 'dialog' && settings.position?.viewport !== false),
             visible: true,
+            blur: false,
             blockOutsideClick: true,
             closeOnOutsideClick: false,
             ...(input === true ? {} : input),
@@ -173,6 +176,7 @@ export class SplitModeResolver {
       layout,
       position: settings.position ?? {},
       backdrop,
+      scrollLock: settings.scrollLock ?? false,
       side,
       size,
       pushTarget: settings.pushTarget ?? null,

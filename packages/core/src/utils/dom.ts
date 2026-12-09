@@ -84,7 +84,7 @@ export class SplitStyleStash {
   constructor(readonly writer: SplitDomWriter = DIRECT_DOM_WRITER) {}
 
   /** Sets an inline style, remembering the value it had before the first change. */
-  set(el: SplitStyledElement, prop: string, value: string): void {
+  set(el: SplitStyledElement, prop: string, value: string, priority?: string): void {
     if (!this.styles.some((s) => s.el === el && s.prop === prop)) {
       this.styles.push({
         el,
@@ -93,7 +93,7 @@ export class SplitStyleStash {
         priority: el.style.getPropertyPriority(prop),
       });
     }
-    this.writer.setStyle(el, prop, value);
+    this.writer.setStyle(el, prop, value, priority);
   }
 
   /** Adds classes. Only the classes the element did not have are removed by `restore()`. */

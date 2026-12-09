@@ -64,6 +64,17 @@ describe('SplitContainerRegistry', () => {
       );
     }
     expect(() => r.registerContainer('a', host(), { backdrop: [] as never })).toThrow(/backdrop/);
+    for (const blur of [-1, Infinity, NaN, '4px', null]) {
+      expect(() => r.registerContainer('a', host(), { backdrop: { blur: blur as never } })).toThrow(
+        /backdrop\.blur/,
+      );
+    }
+    expect(() => r.registerContainer('a', host(), { scrollLock: true as never })).toThrow(
+      /scrollLock/,
+    );
+    expect(() => r.useBodyContainers({ right: { backdrop: { blur: -1 } } })).toThrow(
+      /right\.backdrop\.blur/,
+    );
     expect(() => r.useBodyContainers({ right: { size: '' } })).toThrow(/right.size/);
     expect(() => r.useBodyContainers({ right: 5 as never })).toThrow(/right/);
     expect(() => r.useBodyContainers({ defaults: { maxTabs: -1 } })).toThrow(/defaults.maxTabs/);

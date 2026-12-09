@@ -111,6 +111,8 @@ registry.useBodyContainers({
 
 Para testar atenção, habilite **animation** e **animation.attention**, selecione **Configurar** em **backdrop** e mantenha o bloqueio de clique fora. O clique no fundo deixa o painel aberto e executa o preset de atenção. Para ver o movimento de ida e volta, escolha `slide`, `origin: left` e `distance: 32`.
 
+Para testar `backdrop.blur`, selecione **Configurar** em **backdrop**, ative o desfoque e ajuste o raio em pixels. Para testar `scrollLock: 'parent'` em um Container da página, selecione **Ancestral rolável** e abra o Painel. A área de demonstração abaixo do editor fica com a rolagem bloqueada enquanto o Painel estiver aberto.
+
 ## Configuração de painéis
 
 Habilite `stack.enabled` em um Container e use `stack.max` para limitar o número de Painéis. Para abrir primeiro no Painel novo e só depois tentar reaproveitar os existentes, selecione `openPreference: 'painel'` e deixe `openMode` em `auto`. A opção `tabs.showWhenMultiple` mostra a barra a partir do segundo Content por Painel.

@@ -48,6 +48,7 @@ export interface SplitModeSettings extends Pick<
   | 'closedDropZoneAnchor'
   | 'expand'
   | 'backdrop'
+  | 'scrollLock'
 > {
   /** Positioning of the dialog layout. */
   position?: SplitContainerPosition;
@@ -447,6 +448,7 @@ const SETTING_KEYS = [
   'closedDropZoneAnchor',
   'expand',
   'backdrop',
+  'scrollLock',
 ] as const;
 
 /** Only the settings of an object (mode definition or container options). */

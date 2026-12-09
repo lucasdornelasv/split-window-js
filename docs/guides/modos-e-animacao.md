@@ -94,11 +94,14 @@ No [playground](playground.md), selecione `dialog` ou `dialogo-demo` para experi
 | Opção                 | Comportamento                                                                                                                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `visible`             | Exibe o fundo. Padrão `true` quando habilitado.                                                                                                                                    |
+| `blur`                | Desfoca a área atrás do backdrop visível. `true` usa `4px`. Um número define o raio em pixels. `false` ou `0` desativa o efeito e `false` é o padrão.                              |
 | `viewport`            | `true` cobre a janela. `false` cobre o pai do host. Se omitido, o diálogo usa a mesma referência de `position`, containers do body cobrem a janela e os custom usam o pai do host. |
 | `blockOutsideClick`   | Impede que o clique chegue ao conteúdo atrás do backdrop. Padrão `true`, mesmo com `visible: false`.                                                                               |
 | `closeOnOutsideClick` | Solicita o fechamento do container respeitando `closable` e `canClose`. Padrão `false`. Com `blockOutsideClick: false`, o clique também chega ao conteúdo atrás.                   |
 
 `manager.backdropClick` emite a chave e o evento original quando um clique é interceptado. Se o painel continuar aberto e `animation.attention` estiver configurada, o motor pode animar o painel. O backdrop visível usa fade com a duração e o delay da entrada ou da saída. Com as animações desativadas, a visibilidade muda imediatamente.
+
+O desfoque acompanha o fade do backdrop e fica limitado à área que ele cobre. O conteúdo do Painel fica nítido.
 
 ## Animação
 

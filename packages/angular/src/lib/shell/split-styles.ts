@@ -213,7 +213,11 @@ split-container.split-drop-target {
   z-index: var(--split-body-z-index);
   pointer-events: none;
 }
-.split-container-backdrop--visible { background: var(--split-backdrop-bg); }
+.split-container-backdrop--visible {
+  background: var(--split-backdrop-bg);
+  -webkit-backdrop-filter: var(--split-backdrop-filter, none);
+  backdrop-filter: var(--split-backdrop-filter, none);
+}
 .split-container-backdrop--blocking { pointer-events: auto; }
 .split-container-backdrop[hidden] { display: none; }
 

@@ -182,6 +182,8 @@ export interface SplitBackdropOptions {
   viewport?: boolean;
   /** Paints the backdrop. Default: true when enabled. */
   visible?: boolean;
+  /** Blurs the area behind the visible backdrop. True uses 4px, a number sets the radius in px. */
+  blur?: boolean | number;
   /** Prevents pointer events from reaching the content behind the backdrop. Default: true. */
   blockOutsideClick?: boolean;
   /** Requests dismissal of the container's tabs on an outside click. Default: false. */
@@ -190,6 +192,9 @@ export interface SplitBackdropOptions {
 
 /** True enables the default backdrop, false disables it, and an object overrides its options. */
 export type SplitBackdropInput = boolean | SplitBackdropOptions;
+
+/** Blocks scrolling of the nearest scrollable ancestor or the document viewport. */
+export type SplitScrollLock = false | 'parent' | 'window';
 
 /** Merges backdrop defaults with overrides, with booleans resetting the previous layer. */
 export function mergeBackdrop(
@@ -238,6 +243,8 @@ export interface SplitContainerOptions<THost = unknown> {
   label?: string;
   /** Backdrop displayed or used to handle clicks outside the open container. */
   backdrop?: SplitBackdropInput;
+  /** Area whose scrolling is locked while a panel is open. Defaults to false. */
+  scrollLock?: SplitScrollLock;
   /** Size of the floating drop panel shown while the container is closed. */
   closedDropZone?: { width?: number; height?: number };
   /** Anchor of the floating drop panel when the host was never measured. */

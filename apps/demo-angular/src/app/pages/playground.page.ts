@@ -532,6 +532,7 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
             </select>
           </label>
           @if (backdropSetting() === 'custom') {
+            @let blur = backdropOptions().blur;
             @for (field of backdropFields; track field) {
               <label class="demo-field">
                 backdrop.{{ field }}
@@ -544,7 +545,9 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
                         ? 'true'
                         : 'false'
                   "
-                  (ngModelChange)="patchBackdrop(field, $event)"
+                  (ngModelChange)="
+                    patchBackdrop(field, $event === '' ? undefined : $event === 'true')
+                  "
                 >
                   <option value="">Padrão</option>
                   <option value="true">Sim</option>
@@ -552,7 +555,50 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
                 </select>
               </label>
             }
+            <label class="demo-field">
+              backdrop.blur
+              <select
+                data-field="backdrop-blur"
+                [ngModel]="blur === undefined ? '' : blur === false ? 'off' : 'on'"
+                (ngModelChange)="patchBackdrop('blur', $event === '' ? undefined : $event === 'on')"
+              >
+                <option value="">Padrão</option>
+                <option value="on">Ativado</option>
+                <option value="off">Desativado</option>
+              </select>
+            </label>
+            @if (blur !== undefined && blur !== false) {
+              <label class="demo-field">
+                Raio do desfoque (px)
+                <input
+                  type="number"
+                  data-field="backdrop-blur-radius"
+                  min="0"
+                  step="any"
+                  placeholder="4"
+                  [ngModel]="blur === true ? null : blur"
+                  (ngModelChange)="patchBackdrop('blur', number($event) ?? true)"
+                />
+              </label>
+            }
           }
+          <label class="demo-field">
+            scrollLock
+            <select
+              data-field="scrollLock"
+              [ngModel]="current().scrollLock === false ? 'off' : (current().scrollLock ?? '')"
+              (ngModelChange)="
+                patchSelected({
+                  scrollLock: $event === '' ? undefined : $event === 'off' ? false : $event,
+                })
+              "
+            >
+              <option value="">Padrão do modo</option>
+              <option value="off">Desativado</option>
+              <option value="parent" [disabled]="isBody(selected())">Ancestral rolável</option>
+              <option value="window">Janela</option>
+            </select>
+          </label>
           <label class="demo-check"
             ><input
               type="checkbox"
@@ -800,6 +846,8 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
     .pg-stage {
       display: grid;
       gap: 12px;
+      max-height: 510px;
+      overflow: auto;
     }
     .pg-row {
       display: flex;
@@ -920,10 +968,13 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
     });
   }
 
-  patchBackdrop(field: keyof SplitBackdropOptions, value: string): void {
+  patchBackdrop<K extends keyof SplitBackdropOptions>(
+    field: K,
+    value: SplitBackdropOptions[K],
+  ): void {
     const options = { ...this.backdropOptions() };
-    if (value === '') delete options[field];
-    else options[field] = value === 'true';
+    if (value === undefined) delete options[field];
+    else options[field] = value;
     this.patchSelected({ backdrop: options });
   }
 

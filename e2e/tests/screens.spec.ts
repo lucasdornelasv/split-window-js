@@ -643,6 +643,69 @@ test.describe('Erros', () => {
 });
 
 test.describe('Playground', () => {
+  test('locks the scrollable ancestor and applies the configured backdrop blur', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'playground');
+    const field = (name: string) => page.locator(`[data-field="${name}"]`);
+    await field('mode').selectOption('dialog');
+    await field('positionViewport').uncheck();
+    await field('target').selectOption('esquerdo');
+    await field('scrollLock').selectOption('parent');
+    await field('backdrop').selectOption('custom');
+    await field('backdrop-blur').selectOption('on');
+
+    const stage = page.locator('.pg-stage');
+    await expect(stage).toHaveCSS('overflow-y', 'auto');
+    expect(await stage.evaluate((el) => el.scrollHeight)).toBeGreaterThan(
+      await stage.evaluate((el) => el.clientHeight),
+    );
+    await page.locator('[data-action="open"]').click();
+    const backdrop = stage.locator('.split-container-backdrop');
+    await expect(stage).toHaveCSS('overflow-y', 'hidden');
+    await expect(page.locator('html')).not.toHaveCSS('overflow-y', 'hidden');
+    await expect(backdrop).toHaveCSS('backdrop-filter', 'blur(4px)');
+
+    await field('backdrop-blur-radius').fill('8.5');
+    await expect(backdrop).toHaveCSS('backdrop-filter', 'blur(8.5px)');
+    await expect(code(page)).toContainText('blur: 8.5');
+    await expect(code(page)).toContainText("scrollLock: 'parent'");
+    await expect(stage).toHaveCSS('overflow-y', 'hidden');
+    await field('backdrop-visible').selectOption('false');
+    await expect(backdrop).toHaveCSS('backdrop-filter', 'none');
+
+    await page.locator('[data-action="dismiss-all"]').click();
+    await expect(stage).toHaveCSS('overflow-y', 'auto');
+  });
+
+  test('blocks window scrolling while leaving the panel scroll area enabled', async ({ page }) => {
+    await gotoPage(page, 'playground');
+    const field = (name: string) => page.locator(`[data-field="${name}"]`);
+    await field('mode').selectOption('dialog');
+    await field('target').selectOption('esquerdo');
+    await field('scrollLock').selectOption('window');
+    await page.locator('[data-action="open"]').click();
+    const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+    const root = page.locator('html');
+    await expect(dialog.locator('.split-content')).toHaveCSS('overflow-y', 'auto');
+    await expect(root).toHaveCSS('overflow-y', 'hidden');
+    await page.mouse.move(8, 8);
+    const scrollY = await page.evaluate(() => window.scrollY);
+    await page.mouse.wheel(0, 360);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+
+    await page.keyboard.press('Escape');
+    await expect(root).not.toHaveCSS('overflow-y', 'hidden');
+    await page.mouse.wheel(0, 360);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollY);
+  });
+
   const code = (page: Page) => page.locator('demo-example[data-example="playground"] pre code');
 
   test('centers a dialog in the viewport and closes it with Escape', async ({ page }) => {

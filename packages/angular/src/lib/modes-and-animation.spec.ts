@@ -175,6 +175,87 @@ describe('modes and animations', () => {
       .forEach((el) => el.remove());
   });
 
+  describe('scroll lock and backdrop blur', () => {
+    const scrollingElement = () =>
+      (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+
+    it('inherits the mode options and can override both on an open panel', () => {
+      setup({
+        modes: {
+          modal: { extends: 'dialog', scrollLock: 'window', backdrop: { blur: 8 } },
+        },
+      });
+      registry.registerContainer('a', hostEl(), { mode: 'modal' });
+      const ref = manager.open(Tab);
+      const backdrop = () => document.querySelector<HTMLElement>('.split-container-backdrop')!;
+      expect(backdrop().style.getPropertyValue('--split-backdrop-filter')).toBe('blur(8px)');
+      expect(scrollingElement().style.overflowY).toBe('hidden');
+
+      registry.updateContainerOptions('a', {
+        mode: 'modal',
+        scrollLock: false,
+        backdrop: { blur: false },
+      });
+      expect(ref.isOpen).toBe(true);
+      expect(backdrop().style.getPropertyValue('--split-backdrop-filter')).toBe('');
+      expect(scrollingElement().style.overflowY).toBe('');
+    });
+
+    it('holds the window lock until the last stacked panel finishes hiding', async () => {
+      const { fn, finish } = controlledEngine();
+      const root = scrollingElement();
+      root.style.setProperty('overflow-x', 'auto');
+      root.style.setProperty('overflow-y', 'scroll', 'important');
+      registry.registerContainer('a', hostEl(), {
+        mode: 'dialog',
+        animation: fn,
+        scrollLock: 'window',
+      });
+      const oldest = manager.open(Tab);
+      const newest = manager.open(Tab);
+      expect(oldest.panelKey).not.toBe(newest.panelKey);
+      await finish();
+
+      await oldest.close();
+      await finish();
+      expect(root.style.overflowY).toBe('hidden');
+      await newest.close();
+      expect(root.style.overflowY).toBe('hidden');
+
+      await finish();
+      expect(root.style.overflowX).toBe('auto');
+      expect(root.style.overflowY).toBe('scroll');
+      expect(root.style.getPropertyPriority('overflow-y')).toBe('important');
+    });
+
+    it('moves one lock to the destination and keeps the ancestor locked for the other panel', () => {
+      const outer = hostEl();
+      outer.style.overflowY = 'auto';
+      Object.defineProperty(outer, 'scrollHeight', { value: 500 });
+      const wrapper = hostEl();
+      const host = hostEl();
+      outer.appendChild(wrapper);
+      wrapper.appendChild(host);
+      registry.registerContainer('a', host, { mode: 'dialog', scrollLock: 'parent' });
+      registry.registerContainer('b', hostEl(), { mode: 'dialog', scrollLock: 'window' });
+      const ref = manager.open(Tab, { containerKey: 'a' });
+      const other = manager.open(Tab, { containerKey: 'a' });
+      expect(ref.panelKey).not.toBe(other.panelKey);
+      expect(outer.style.overflowY).toBe('hidden');
+      expect(wrapper.style.overflowY).toBe('');
+      expect(scrollingElement().style.overflowY).toBe('');
+
+      expect(manager.movePanel(ref.panelKey!, 'b')).toBe(true);
+      expect(outer.style.overflowY).toBe('hidden');
+      expect(scrollingElement().style.overflowY).toBe('hidden');
+
+      registry.unregisterContainer('a');
+      expect(outer.style.overflowY).toBe('auto');
+      registry.unregisterContainer('b');
+      expect(scrollingElement().style.overflowY).toBe('');
+    });
+  });
+
   describe('layouts', () => {
     it('body containers overlay by default and do not touch the page', () => {
       registry.useBodyContainers();

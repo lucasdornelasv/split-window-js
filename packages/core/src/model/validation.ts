@@ -181,6 +181,15 @@ export function validateContainerOptions(
     if (!ok) fail(p('mode'), mode, 'nome de modo, objeto, classe ou função');
   }
   validateAnimation(p('animation'), animation);
+  const { scrollLock } = all;
+  if (
+    scrollLock !== undefined &&
+    scrollLock !== false &&
+    scrollLock !== 'parent' &&
+    scrollLock !== 'window'
+  ) {
+    fail(p('scrollLock'), scrollLock, 'false | parent | window');
+  }
   const { backdrop } = all;
   if (backdrop !== undefined && typeof backdrop !== 'boolean') {
     if (typeof backdrop !== 'object' || backdrop === null || Array.isArray(backdrop)) {
@@ -194,5 +203,6 @@ export function validateContainerOptions(
     ] as const) {
       optionalBoolean(p(`backdrop.${key}`), backdrop[key]);
     }
+    if (typeof backdrop.blur !== 'boolean') optionalNonNegative(p('backdrop.blur'), backdrop.blur);
   }
 }

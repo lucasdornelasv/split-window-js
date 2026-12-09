@@ -12,6 +12,7 @@ import {
   type SplitContainerPosition,
   type SplitOverflowStrategy,
   type SplitRejectStrategy,
+  type SplitScrollLock,
   type SplitWindowOptions,
 } from '@split-window/angular';
 import { defaultAnimationPreset } from '@split-window/core';
@@ -106,8 +107,8 @@ export interface ContainerConfig {
   attentionEnabled: boolean;
   attention: PhaseConfig;
   panelClass: string;
-  /** Body containers only. */
   backdrop?: SplitBackdropInput;
+  scrollLock?: SplitScrollLock;
   expand: boolean;
   expandMaxWidth: string;
   expandMargin: number;
@@ -365,6 +366,7 @@ export function containerOptions(
     o.animation = animationOptions(key, c, asCode) as SplitContainerOptions['animation'];
   if (c.panelClass) o.panelClass = c.panelClass;
   if (c.backdrop !== undefined) o.backdrop = c.backdrop;
+  if (c.scrollLock !== undefined) o.scrollLock = c.scrollLock;
   if (!c.expand) o.expand = false;
   else if (c.expandMaxWidth || c.expandMargin || c.expandAlign !== 'center') {
     o.expand = {

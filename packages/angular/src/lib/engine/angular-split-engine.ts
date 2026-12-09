@@ -49,6 +49,7 @@ import {
 } from '../shell/split-drop-zone-layer.component';
 import { SPLIT_WINDOW_CONFIG } from '../tokens';
 import { rendererDomWriter } from './renderer-dom-writer';
+import { lockScroll, scrollLockTarget } from './scroll-lock';
 import type { SplitAngularTabOptions, SplitContent, SplitTemplateContext } from '../types';
 
 /** Data attached to every CDK drop list of the library. */
@@ -113,6 +114,7 @@ export interface SplitShellEntry {
   layout: SplitStyleStash;
   /** Context of the applied open layout; `null` while closed. */
   modeCtx: SplitModeContext | null;
+  scrollLock?: { target: HTMLElement; release: () => void };
 }
 
 const hasMoveBefore =
@@ -448,8 +450,12 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   protected destroyShell(key: string): void {
     const entry = this.shells.get(key);
     if (!entry) return;
-    this.cancelTransition(key);
-    this.removeLayout(entry);
+    try {
+      this.cancelTransition(key);
+      this.removeLayout(entry);
+    } finally {
+      this.syncScrollLock(entry);
+    }
     entry.expandCleanup?.();
     this.hostObserver?.unobserve(entry.home);
     entry.display.stash.restore();
@@ -580,6 +586,10 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     if (entry.bodyHost) this.renderer.addClass(layer, 'split-body-backdrop');
     this.toggleClass(layer, 'split-container-backdrop--visible', backdrop.visible);
     this.toggleClass(layer, 'split-container-backdrop--blocking', backdrop.blockOutsideClick);
+    if (backdrop.visible && backdrop.blur) {
+      const radius = backdrop.blur === true ? 4 : backdrop.blur;
+      this.domWriter.setStyle(layer, '--split-backdrop-filter', `blur(${radius}px)`);
+    }
     this.domWriter.setStyle(layer, 'position', parent ? 'absolute' : 'fixed');
     this.renderer.setAttribute(layer, 'aria-hidden', 'true');
     if (parent) entry.releaseBackdropParent = this.anchorParent(parent);
@@ -802,6 +812,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     entry.modeCtx = ctx;
     entry.layout.addClass(entry.home, 'split-host--open');
     resolved.mode.open(ctx);
+    this.syncScrollLock(entry, container);
     if (entry.backdrop && !entry.dialogLayer && !entry.bodyHost) {
       const { home, layout } = entry;
       const position = this.document.defaultView?.getComputedStyle(home).position;
@@ -816,6 +827,16 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       entry.dialogFocus = { trap, previous };
       entry.shell.focus({ preventScroll: true });
     }
+  }
+
+  private syncScrollLock(entry: SplitShellEntry, container?: ContainerState<HTMLElement>): void {
+    const target = container
+      ? scrollLockTarget(this.document, container.host, entry.display.resolved.scrollLock)
+      : null;
+    const previous = entry.scrollLock;
+    if (target === (previous?.target ?? null)) return;
+    entry.scrollLock = target ? { target, release: lockScroll(target, this.domWriter) } : undefined;
+    previous?.release();
   }
 
   /** Removes the open layout of the mode. */
@@ -873,9 +894,13 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     if (!entry) return;
     const ctx = entry.modeCtx;
     this.opened.delete(container.key);
-    this.removeLayout(entry);
-    this.setVisible(entry, false);
-    this.updateBackdropStack();
+    try {
+      this.removeLayout(entry);
+    } finally {
+      this.setVisible(entry, false);
+      this.syncScrollLock(entry);
+      this.updateBackdropStack();
+    }
     if (ctx) entry.display.resolved.mode.hidden(ctx);
   }
 
