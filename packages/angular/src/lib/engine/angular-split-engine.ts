@@ -20,6 +20,8 @@ import {
   type ViewRef,
 } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
+import { Subject } from 'rxjs';
+import { ConfigurableFocusTrapFactory, type ConfigurableFocusTrap } from '@angular/cdk/a11y';
 import type { CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import {
   BaseSplitWindowEngine,
@@ -53,6 +55,7 @@ import type { SplitAngularTabOptions, SplitContent, SplitTemplateContext } from 
 export interface SplitDropListData {
   key: string;
   kind: 'strip' | 'content' | 'float';
+  registration?: boolean;
 }
 
 /** A rendered tab. */
@@ -82,6 +85,14 @@ export interface SplitContainerDisplay {
   stash: SplitStyleStash;
 }
 
+/** A click blocked by an open container's backdrop. */
+export interface SplitBackdropClickEvent {
+  readonly key: string;
+  readonly panelKey?: string;
+  readonly containerKey?: string;
+  readonly originalEvent: MouseEvent;
+}
+
 /** A mounted container. */
 export interface SplitShellEntry {
   componentRef: ComponentRef<SplitContainerComponent>;
@@ -90,8 +101,13 @@ export interface SplitShellEntry {
   /** Element that holds the shell when not expanded (the app host or the body host). */
   home: HTMLElement;
   bodyHost: HTMLElement | null;
+  ownedHost: boolean;
   backdrop: HTMLElement | null;
+  releaseBackdropParent?: () => void;
   expandCleanup: (() => void) | null;
+  dialogLayer?: HTMLElement;
+  releaseDialogParent?: () => void;
+  dialogFocus?: { trap: ConfigurableFocusTrap; previous: HTMLElement | null };
   display: SplitContainerDisplay;
   /** Open layout of the mode, undone after the container hides. */
   layout: SplitStyleStash;
@@ -194,6 +210,19 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
         )
       : null;
 
+  private readonly focusTraps = inject(ConfigurableFocusTrapFactory);
+  private readonly positionedParents = new WeakMap<
+    HTMLElement,
+    { users: number; styles: SplitStyleStash }
+  >();
+
+  private readonly opened = new Map<string, SplitShellEntry>();
+  private unlistenBackdrop?: () => void;
+  private readonly backdropClickSubject = new Subject<SplitBackdropClickEvent>();
+
+  /** Clicks intercepted by a container backdrop. */
+  readonly backdropClick = this.backdropClickSubject.asObservable();
+
   /** Floating drop zones shown during a drag. */
   readonly floatingZones = signal<SplitFloatingZone[]>([]);
 
@@ -205,6 +234,9 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     this.layerRef = null;
     if (this.expandLayer) this.detach(this.expandLayer);
     this.hostObserver?.disconnect();
+    this.unlistenBackdrop?.();
+    this.unlistenBackdrop = undefined;
+    this.backdropClickSubject.complete();
     super.disconnect();
   }
 
@@ -216,11 +248,24 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
    */
   prepareContainer(container: ContainerState<HTMLElement>): void {
     if (!this.isBrowser || container.kind !== 'custom' || !container.host) return;
-    if (this.shells.has(container.key)) return;
+    const currentPanel = this.controller.registry._panel(container.key);
+    if (currentPanel?.containerKey === container.key && this.shells.has(container.key)) return;
     this.prepared.get(container.key)?.stash.restore();
     const display = this.createDisplay(container);
     this.prepared.set(container.key, display);
-    this.applyStatic(display, { host: container.host, shell: null, backdrop: null });
+    if (!container.stackEnabled) {
+      this.applyStatic(display, { host: container.host, shell: null, backdrop: null });
+    } else if (display.resolved.layout === 'push') {
+      const current = this.document.defaultView?.getComputedStyle(container.host).display;
+      if (current !== 'flex' && current !== 'grid') {
+        display.stash.set(container.host, 'display', 'flex');
+        display.stash.set(
+          container.host,
+          'flex-direction',
+          axisOf(display.resolved.side) === 'width' ? 'row' : 'column',
+        );
+      }
+    }
   }
 
   /** Undoes `prepareContainer`. */
@@ -231,27 +276,11 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
 
   mountContainer(container: ContainerState<HTMLElement>): void {
     if (!this.isBrowser || this.shells.has(container.key)) return;
-    const prepared = this.prepared.get(container.key);
-    this.prepared.delete(container.key);
-    let display: SplitContainerDisplay;
-    if (prepared && prepared.options === container.options) {
-      display = prepared;
-    } else {
-      prepared?.stash.restore();
-      display = this.createDisplay(container);
-    }
-    let home: HTMLElement;
-    let bodyHost: HTMLElement | null = null;
-    if (container.kind === 'body') {
-      bodyHost = this.createElement('div', 'split-body-host', `split-body-host--${container.side}`);
-      this.setHidden(bodyHost, true);
-      this.renderer.appendChild(this.document.body, bodyHost);
-      home = bodyHost;
-    } else {
-      home = container.host!;
-      this.remember(home);
-      this.hostObserver?.observe(home);
-    }
+    const prepared = !container.stackEnabled ? this.prepared.get(container.key) : undefined;
+    if (prepared) this.prepared.delete(container.key);
+    prepared?.stash.restore();
+    const display = this.createDisplay(container);
+    const { home, bodyHost, ownedHost } = this.createPanelHost(container);
     const componentRef = createComponent(SplitContainerComponent, {
       environmentInjector: this.environmentInjector,
     });
@@ -266,6 +295,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       shell,
       home,
       bodyHost,
+      ownedHost,
       backdrop: null,
       expandCleanup: null,
       display,
@@ -273,9 +303,73 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       modeCtx: null,
     };
     this.shells.set(container.key, entry);
-    this.syncBackdrop(entry, container);
+    this.placeDialog(entry, container);
+    this.syncBackdrop(entry);
     this.applyStatic(display, this.staticElements(entry));
     this.ensureLayer();
+  }
+
+  private createPanelHost(
+    container: ContainerState<HTMLElement>,
+    separate = container.stackEnabled === true,
+  ): Pick<SplitShellEntry, 'home' | 'bodyHost' | 'ownedHost'> {
+    if (container.kind === 'body') {
+      const home = this.createElement('div', 'split-body-host');
+      if (container.side) this.renderer.addClass(home, `split-body-host--${container.side}`);
+      this.setHidden(home, true);
+      this.renderer.appendChild(this.document.body, home);
+      return { home, bodyHost: home, ownedHost: true };
+    }
+    const root = container.host!;
+    const home = separate ? this.createElement('div', 'split-panel-host') : root;
+    if (separate) this.renderer.appendChild(root, home);
+    this.remember(home);
+    this.hostObserver?.observe(home);
+    return { home, bodyHost: null, ownedHost: separate };
+  }
+
+  /** Rehomes the existing Angular shell and its views without replaying an opening. */
+  movePanel(container: ContainerState<HTMLElement>): void {
+    const entry = this.shells.get(container.key);
+    if (!entry) return;
+    const focus = this.document.activeElement;
+    const restoreFocus = focus instanceof HTMLElement && entry.shell.contains(focus);
+    this.completeTransition(container.key, true);
+    entry.expandCleanup?.();
+    entry.expandCleanup = null;
+    this.removeLayout(entry);
+    entry.display.stash.restore();
+    this.detachBackdrop(entry);
+
+    const previousHome = entry.home;
+    const owned = entry.ownedHost;
+    this.hostObserver?.unobserve(previousHome);
+    const home = this.createPanelHost(container, container.stackEnabled === true);
+    const ownerKey = container.containerKey ?? container.key;
+    if (!container.stackEnabled) {
+      this.prepared.get(ownerKey)?.stash.restore();
+      this.prepared.delete(ownerKey);
+    }
+    moveNode(home.home, entry.shell, null, this.renderer);
+    this.detachDialog(entry);
+    if (owned) this.detach(previousHome);
+    Object.assign(entry, home);
+    entry.display = this.createDisplay(container);
+    this.placeDialog(entry, container);
+    this.syncBackdrop(entry);
+    this.applyStatic(entry.display, this.staticElements(entry));
+    this.setVisible(entry, container.open);
+    if (container.open) {
+      this.opened.delete(container.key);
+      this.opened.set(container.key, entry);
+      this.applyLayout(entry, container);
+    }
+    this.updateBackdropStack();
+    for (const ref of this.controller.getTabs(container.panelKey ?? container.key)) {
+      const handle = ref._state.handle as AngularTabHandle | undefined;
+      handle?.active.sync();
+    }
+    if (restoreFocus) focus.focus({ preventScroll: true });
   }
 
   unmountContainer(container: ContainerState<HTMLElement>): void {
@@ -289,23 +383,56 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   applyContainerOptions(container: ContainerState<HTMLElement>): void {
     const entry = this.shells.get(container.key);
     if (!entry) return;
-    const backdropChanged = this.syncBackdrop(entry, container);
     if (entry.display.options !== container.options) {
+      if (container.kind === 'custom' && container.stackEnabled && !entry.ownedHost) {
+        this.movePanel(container);
+        return;
+      }
       this.completeTransition(container.key, true);
       const wasOpen = entry.modeCtx !== null;
       if (wasOpen) this.removeLayout(entry);
       entry.display.stash.restore();
       entry.display = this.createDisplay(container);
+      const reposition = entry.dialogLayer || entry.display.resolved.layout === 'dialog';
+      if (reposition) {
+        entry.expandCleanup?.();
+        entry.expandCleanup = null;
+        this.placeDialog(entry, container);
+      }
+      this.syncBackdrop(entry);
       this.applyStatic(entry.display, this.staticElements(entry));
-      if (wasOpen) this.applyLayout(entry, container);
-    } else if (backdropChanged) {
-      this.applyStatic(entry.display, this.staticElements(entry));
+      if (wasOpen) {
+        this.applyLayout(entry, container);
+        this.updateBackdropStack();
+      }
+      if (reposition && container.expanded) entry.expandCleanup = this.expand(container, entry);
     }
   }
 
   /** Content element of a mounted container. */
   contentElement(key: string): HTMLElement | null {
     return this.shells.get(key)?.componentRef.instance.contentElement() ?? null;
+  }
+
+  syncContentAccessibility(
+    key: string,
+    showTabs: boolean,
+    tabs: readonly { id: string; title: string }[],
+  ): void {
+    const content = this.contentElement(key);
+    if (!content) return;
+    for (const tab of tabs) {
+      const panel = this.document.getElementById(`${tab.id}-panel`);
+      if (!panel || !content.contains(panel)) continue;
+      this.renderer.setAttribute(panel, 'role', showTabs ? 'tabpanel' : 'region');
+      if (showTabs) {
+        this.renderer.setAttribute(panel, 'aria-labelledby', `${tab.id}-tab`);
+        this.renderer.removeAttribute(panel, 'aria-label');
+      } else {
+        this.renderer.removeAttribute(panel, 'aria-labelledby');
+        this.renderer.setAttribute(panel, 'aria-label', tab.title);
+      }
+    }
   }
 
   /** Shell element of a mounted container. */
@@ -328,8 +455,11 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     entry.display.stash.restore();
     entry.componentRef.destroy();
     this.detach(entry.shell);
-    if (entry.bodyHost) this.detach(entry.bodyHost);
-    if (entry.backdrop) this.detach(entry.backdrop);
+    this.detachDialog(entry);
+    if (entry.ownedHost) this.detach(entry.home);
+    this.detachBackdrop(entry);
+    this.opened.delete(key);
+    this.updateBackdropStack();
     this.shells.delete(key);
   }
 
@@ -364,6 +494,12 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     });
     this.renderer.appendChild(this.document.body, this.layerRef.location.nativeElement);
     this.appRef.attachView(this.layerRef.hostView);
+    this.unlistenBackdrop = this.renderer.listen(
+      this.document,
+      'click',
+      (event: MouseEvent) => this.handleBackdropClick(event),
+      { capture: true },
+    );
   }
 
   // ------------------------------------------------------------ modes
@@ -397,7 +533,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       ...resolved.hostClass,
     );
     if (kind === 'body') stash.set(host, '--split-body-size', size ?? this.config.bodySize);
-    const floating = kind === 'custom' && layout !== 'inline';
+    const floating = kind === 'custom' && (layout === 'push' || layout === 'overlay');
     if (floating) {
       // The host does not take space while closed (push) or never does (overlay).
       const axis = axisOf(side);
@@ -420,7 +556,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       );
       if (floating) {
         const horizontal = axisOf(side) === 'width';
-        stash.set(shell, '--split-inset', PANEL_INSET[layout as 'push' | 'overlay'][side]!);
+        stash.set(shell, '--split-inset', PANEL_INSET[layout][side]!);
         stash.set(shell, '--split-w', horizontal ? 'var(--split-size)' : 'auto');
         stash.set(shell, '--split-h', horizontal ? 'auto' : 'var(--split-size)');
         if (layout === 'overlay' && size) stash.set(shell, '--split-size', size);
@@ -429,21 +565,202 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     if (backdrop) stash.addClass(backdrop, ...resolved.backdropClass);
   }
 
-  /** Creates or removes the backdrop of a body container. Returns whether it changed. */
-  private syncBackdrop(entry: SplitShellEntry, container: ContainerState<HTMLElement>): boolean {
-    if (!entry.bodyHost) return false;
-    const wanted = !!container.options.backdrop;
-    if (wanted === !!entry.backdrop) return false;
-    if (wanted) {
-      entry.backdrop = this.createElement('div', 'split-body-backdrop');
-      this.setHidden(entry.backdrop, !!entry.shell.hidden);
-      this.renderer.insertBefore(this.document.body, entry.backdrop, entry.bodyHost);
-    } else {
-      this.detach(entry.backdrop!);
-      entry.backdrop = null;
+  private syncBackdrop(entry: SplitShellEntry): void {
+    this.detachBackdrop(entry);
+    const { backdrop } = entry.display.resolved;
+    if (
+      !backdrop ||
+      !(backdrop.visible || backdrop.blockOutsideClick || backdrop.closeOnOutsideClick)
+    )
+      return;
+    const parent = backdrop.viewport ? null : this.panelAnchor(entry);
+    const target = parent ?? this.document.body;
+    const panel = entry.dialogLayer ?? entry.bodyHost ?? entry.home;
+    const layer = this.createElement('div', 'split-container-backdrop');
+    if (entry.bodyHost) this.renderer.addClass(layer, 'split-body-backdrop');
+    this.toggleClass(layer, 'split-container-backdrop--visible', backdrop.visible);
+    this.toggleClass(layer, 'split-container-backdrop--blocking', backdrop.blockOutsideClick);
+    this.domWriter.setStyle(layer, 'position', parent ? 'absolute' : 'fixed');
+    this.renderer.setAttribute(layer, 'aria-hidden', 'true');
+    if (parent) entry.releaseBackdropParent = this.anchorParent(parent);
+    this.setHidden(layer, !!entry.shell.hidden);
+    this.renderer.insertBefore(target, layer, panel.parentElement === target ? panel : null);
+    entry.backdrop = layer;
+  }
+
+  private detachBackdrop(entry: SplitShellEntry): void {
+    if (entry.backdrop) this.detach(entry.backdrop);
+    entry.backdrop = null;
+    entry.releaseBackdropParent?.();
+    entry.releaseBackdropParent = undefined;
+  }
+
+  private handleBackdropClick(event: MouseEvent): void {
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+
+    for (const [key, entry] of [...this.opened].reverse()) {
+      const config = entry.display.resolved.backdrop;
+      const backdrop = entry.backdrop;
+      if (entry.shell.contains(target)) return;
+      if (!config || !backdrop || !(config.blockOutsideClick || config.closeOnOutsideClick))
+        continue;
+      if (backdrop !== target) {
+        if (!event.detail) continue;
+        const { left, right, top, bottom } = backdrop.getBoundingClientRect();
+        if (
+          event.clientX < left ||
+          event.clientX >= right ||
+          event.clientY < top ||
+          event.clientY >= bottom
+        )
+          continue;
+      }
+      this.handleOutsideClick(key, entry, event);
+      return;
     }
-    if (entry.modeCtx) entry.modeCtx = { ...entry.modeCtx, elements: this.elements(entry) };
-    return true;
+  }
+
+  private handleOutsideClick(key: string, entry: SplitShellEntry, event: MouseEvent): void {
+    const config = entry.display.resolved.backdrop;
+    if (!config || !this.isConnected) return;
+    if (config.blockOutsideClick) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    const container = this.controller.registry._get(key);
+    if (!container?.open) return;
+    if (config.blockOutsideClick) {
+      if (entry.dialogFocus && !entry.shell.contains(this.document.activeElement)) {
+        entry.shell.focus({ preventScroll: true });
+      }
+      this.backdropClickSubject.next({
+        key,
+        panelKey: container.panelKey,
+        containerKey: container.containerKey,
+        originalEvent: event,
+      });
+    }
+    if (this.controller.isClosingAll(key)) return;
+    if (config.closeOnOutsideClick) {
+      void this.controller
+        .dismissFromBackdrop(key)
+        .then((closed) => {
+          if (!closed && config.blockOutsideClick && this.opened.get(key) === entry) {
+            this.requestAttention(container);
+          }
+        })
+        .catch((error: unknown) => this.reportError(error));
+    } else if (config.blockOutsideClick) {
+      this.requestAttention(container);
+    }
+  }
+
+  private updateBackdropStack(): void {
+    const overlays = [...this.opened.values()].filter(
+      (entry) => entry.dialogLayer || entry.bodyHost || entry.backdrop,
+    );
+    const bodyOffsets = new Map<string, string[]>();
+    for (const [index, entry] of overlays.entries()) {
+      const distance = 2 * (overlays.length - index - 1);
+      const panel = entry.dialogLayer ?? entry.bodyHost ?? entry.home;
+      entry.layout.set(panel, 'z-index', `calc(var(--split-body-z-index) - ${distance})`);
+      const mode = entry.display.resolved;
+      if (entry.bodyHost && mode.layout === 'push') {
+        const offsets = bodyOffsets.get(mode.side) ?? [];
+        entry.layout.set(panel, mode.side, offsets.length ? `calc(${offsets.join(' + ')})` : '0px');
+        offsets.push(mode.size ?? this.config.bodySize);
+        bodyOffsets.set(mode.side, offsets);
+      }
+      if (entry.backdrop) {
+        this.domWriter.setStyle(
+          entry.backdrop,
+          'z-index',
+          `calc(var(--split-body-z-index) - ${distance + 1})`,
+        );
+      }
+    }
+  }
+
+  private placeDialog(entry: SplitShellEntry, container: ContainerState<HTMLElement>): void {
+    const { shell, home, display } = entry;
+    const document = this.document;
+    const { position, layout, size, backdrop } = display.resolved;
+    const parent = position.viewport === false ? this.panelAnchor(entry) : null;
+    const target = parent ?? document.body;
+
+    if (layout !== 'dialog') {
+      if (entry.dialogLayer) moveNode(home, shell, null, this.renderer);
+      this.detachDialog(entry);
+      if (entry.bodyHost) this.setHidden(entry.bodyHost, !!shell.hidden);
+      return;
+    }
+    if (entry.dialogLayer) {
+      moveNode(home, shell, null, this.renderer);
+      this.detachDialog(entry);
+    }
+    const layer = this.createElement('div', 'split-dialog-layer');
+    entry.dialogLayer = layer;
+    if (parent) entry.releaseDialogParent = this.anchorParent(parent);
+    this.setHidden(layer, !!shell.hidden);
+    if (entry.bodyHost) this.setHidden(entry.bodyHost, true);
+    this.renderer.setAttribute(shell, 'role', 'dialog');
+    this.renderer.setAttribute(shell, 'aria-label', container.label.trim() || container.key);
+    if (backdrop?.viewport && backdrop.blockOutsideClick)
+      this.renderer.setAttribute(shell, 'aria-modal', 'true');
+    const vertical = { top: 'start', center: 'center', bottom: 'end' } as const;
+    const set = (property: string, value: string) =>
+      this.domWriter.setStyle(layer, property, value);
+    set('position', parent ? 'absolute' : 'fixed');
+    set('justify-items', position.horizontal ?? 'center');
+    set('align-items', vertical[position.vertical ?? 'center']);
+    const margin = position.margin ?? '1rem';
+    const length = (value: string | number) => (typeof value === 'number' ? `${value}px` : value);
+    if (typeof margin === 'object') {
+      for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+        set(`padding-${side}`, length(margin[side] ?? 0));
+      }
+    } else {
+      set('padding', length(margin));
+    }
+    set('--split-dialog-width', size ?? this.config.bodySize);
+    set('--split-dialog-height', position.height ?? 'auto');
+    this.renderer.appendChild(target, layer);
+    moveNode(layer, shell, null, this.renderer);
+  }
+
+  private detachDialog(entry: SplitShellEntry): void {
+    if (!entry.dialogLayer) return;
+    this.detach(entry.dialogLayer);
+    entry.dialogLayer = undefined;
+    entry.releaseDialogParent?.();
+    entry.releaseDialogParent = undefined;
+    for (const attribute of ['role', 'aria-modal', 'aria-label']) {
+      this.renderer.removeAttribute(entry.shell, attribute);
+    }
+  }
+
+  private panelAnchor(entry: SplitShellEntry): HTMLElement | null {
+    const parent = entry.home.parentElement;
+    return entry.ownedHost && !entry.bodyHost ? (parent?.parentElement ?? parent) : parent;
+  }
+
+  private anchorParent(parent: HTMLElement): () => void {
+    let anchor = this.positionedParents.get(parent);
+    if (!anchor) {
+      const styles = new SplitStyleStash(this.domWriter);
+      const position = this.document.defaultView?.getComputedStyle(parent).position;
+      if (!position || position === 'static') styles.set(parent, 'position', 'relative');
+      anchor = { users: 0, styles };
+      this.positionedParents.set(parent, anchor);
+    }
+    const entry = anchor;
+    entry.users++;
+    return () => {
+      if (--entry.users) return;
+      entry.styles.restore();
+      this.positionedParents.delete(parent);
+    };
   }
 
   protected elements(entry: SplitShellEntry): SplitContainerElements {
@@ -460,7 +777,12 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
         pushTarget = this.document.body;
       }
     }
-    return { shell: entry.shell, host: entry.home, backdrop: entry.backdrop, pushTarget };
+    return {
+      shell: entry.shell,
+      host: entry.home,
+      backdrop: resolved.backdrop?.visible ? entry.backdrop : null,
+      pushTarget,
+    };
   }
 
   /** Applies the open layout of the mode. */
@@ -480,6 +802,20 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     entry.modeCtx = ctx;
     entry.layout.addClass(entry.home, 'split-host--open');
     resolved.mode.open(ctx);
+    if (entry.backdrop && !entry.dialogLayer && !entry.bodyHost) {
+      const { home, layout } = entry;
+      const position = this.document.defaultView?.getComputedStyle(home).position;
+      if (!position || position === 'static') layout.set(home, 'position', 'relative');
+      if (resolved.layout === 'overlay') layout.set(entry.shell, 'z-index', 'auto');
+    }
+    if (entry.dialogLayer && resolved.backdrop?.viewport && resolved.backdrop.blockOutsideClick) {
+      const active = this.document.activeElement;
+      const previous =
+        active instanceof HTMLElement && !entry.shell.contains(active) ? active : null;
+      const trap = this.focusTraps.create(entry.shell);
+      entry.dialogFocus = { trap, previous };
+      entry.shell.focus({ preventScroll: true });
+    }
   }
 
   /** Removes the open layout of the mode. */
@@ -491,12 +827,17 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     } finally {
       entry.layout.restore();
       entry.modeCtx = null;
+      const focus = entry.dialogFocus;
+      entry.dialogFocus = undefined;
+      focus?.trap.destroy();
+      focus?.previous?.focus({ preventScroll: true });
     }
   }
 
   private setVisible(entry: SplitShellEntry, visible: boolean): void {
     this.setHidden(entry.shell, !visible);
-    if (entry.bodyHost) this.setHidden(entry.bodyHost, !visible);
+    if (entry.bodyHost) this.setHidden(entry.bodyHost, !visible || !!entry.dialogLayer);
+    if (entry.dialogLayer) this.setHidden(entry.dialogLayer, !visible);
     if (entry.backdrop) this.setHidden(entry.backdrop, !visible);
   }
 
@@ -513,16 +854,28 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   protected enter(container: ContainerState<HTMLElement>): void {
     const entry = this.shells.get(container.key);
     if (!entry) return;
+    const layer = entry.dialogLayer ?? entry.bodyHost;
+    if (layer?.parentElement) {
+      moveNode(layer.parentElement, layer, null, this.renderer);
+      if (entry.backdrop?.parentElement === layer.parentElement) {
+        moveNode(layer.parentElement, entry.backdrop, layer, this.renderer);
+      }
+    }
+    this.opened.delete(container.key);
+    this.opened.set(container.key, entry);
     this.setVisible(entry, true);
     this.applyLayout(entry, container);
+    this.updateBackdropStack();
   }
 
   protected leave(container: ContainerState<HTMLElement>): void {
     const entry = this.shells.get(container.key);
     if (!entry) return;
     const ctx = entry.modeCtx;
+    this.opened.delete(container.key);
     this.removeLayout(entry);
     this.setVisible(entry, false);
+    this.updateBackdropStack();
     if (ctx) entry.display.resolved.mode.hidden(ctx);
   }
 
@@ -584,6 +937,33 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
           push: push && resolved.kind === 'body' ? `padding-${resolved.side}` : null,
         },
         options: resolved.animation[phase],
+      },
+    };
+  }
+
+  protected override attentionPlan(
+    container: ContainerState<HTMLElement>,
+  ): SplitTransitionPlan<HTMLElement> | null {
+    const entry = this.shells.get(container.key);
+    const ctx = entry?.modeCtx;
+    if (!entry || !ctx) return null;
+    const { resolved } = entry.display;
+    const options = resolved.animation.attention;
+    if (!options) return null;
+    const engine = this.animationEngineFor(resolved);
+    if (!engine) return null;
+    const frame = resolved.mode.frames(ctx, 'show').to;
+    return {
+      engine,
+      context: {
+        layout: resolved.layout,
+        side: resolved.side,
+        size: resolved.size,
+        elements: { ...ctx.elements, backdrop: null, pushTarget: null },
+        from: frame,
+        to: frame,
+        properties: { host: null, push: null },
+        options,
       },
     };
   }
@@ -753,6 +1133,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const win = this.document.defaultView!;
     const options = container.options.expand === false ? {} : (container.options.expand ?? {});
     const { shell } = entry;
+    const originalParent = shell.parentElement ?? entry.home;
     const originalNext = shell.nextSibling;
     let movedToLayer = false;
 
@@ -818,9 +1199,9 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       }
       if (movedToLayer) {
         moveNode(
-          entry.home,
+          originalParent,
           shell,
-          originalNext && originalNext.parentNode === entry.home ? originalNext : null,
+          originalNext && originalNext.parentNode === originalParent ? originalNext : null,
           this.renderer,
         );
       }
@@ -849,10 +1230,25 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       return;
     }
     const targets = controller.getDropTargets(ref);
+    const source = this.shells.get(sourceList.data?.key ?? ref.containerKey ?? '');
+    const backdrop = source?.display.resolved.backdrop;
     const zones = targets
       .filter((t) => !t.container.open)
       .map((t) => this.floatingZone(t.container))
       .filter((z): z is SplitFloatingZone => z !== null);
+    if (backdrop?.viewport && backdrop.blockOutsideClick) {
+      const view = this.document.defaultView!;
+      const covered = targets.filter((t) => t.container.open);
+      const width = Math.min(240, view.innerWidth - 32);
+      const height = Math.min(48, (view.innerHeight - 32) / Math.max(1, covered.length));
+      covered.forEach((t, index) =>
+        zones.push({
+          key: t.key,
+          label: t.container.name ?? t.container.label,
+          rect: { x: view.innerWidth - width - 16, y: 16 + index * height, width, height },
+        }),
+      );
+    }
     this.floatingZones.set(zones);
     this.layerRef?.changeDetectorRef.detectChanges();
 
@@ -874,8 +1270,12 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     if (event.isPointerOverContainer && ref.isOpen) {
       if (target.kind === 'strip') {
         moved = controller.moveTab(ref, target.key, event.currentIndex, 'drag');
-      } else if (target.key !== ref.containerKey) {
-        moved = controller.moveTab(ref, target.key, undefined, 'drag');
+      } else if (target.registration || target.key !== event.previousContainer.data.key) {
+        const registration =
+          target.registration && controller.registry.hasContainer(target.key)
+            ? controller.registry.assertExists(target.key)
+            : undefined;
+        moved = controller.moveTab(ref, target.key, undefined, 'drag', registration);
       }
     }
     controller.endDrag(ref, moved);
@@ -919,15 +1319,20 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       hostInfo = { rect, displayed };
     }
     const anchor = container.options.closedDropZoneAnchor;
-    const rect = computeClosedDropZoneRect({
-      size,
-      viewport: { x: 0, y: 0, width: win.innerWidth, height: win.innerHeight },
-      bodySide: container.side,
-      host: hostInfo,
-      lastKnownRect: host ? (this.lastKnownRects.get(host) ?? null) : null,
-      anchorRect: anchor?.isConnected ? toRect(anchor.getBoundingClientRect()) : null,
-    });
-    return rect ? { key: container.key, label: container.label, rect } : null;
+    const rect =
+      container.kind === 'body' && container.side === null
+        ? { x: (win.innerWidth - size.width) / 2, y: win.innerHeight - size.height - 12, ...size }
+        : computeClosedDropZoneRect({
+            size,
+            viewport: { x: 0, y: 0, width: win.innerWidth, height: win.innerHeight },
+            bodySide: container.side,
+            host: hostInfo,
+            lastKnownRect: host ? (this.lastKnownRects.get(host) ?? null) : null,
+            anchorRect: anchor?.isConnected ? toRect(anchor.getBoundingClientRect()) : null,
+          });
+    return rect
+      ? { key: container.key, label: container.label, rect, registration: !container.panelKey }
+      : null;
   }
 
   private remember(host: HTMLElement): void {

@@ -32,7 +32,7 @@ import type { SplitWindowAngularConfig } from './types';
  * providers: [
  *   provideSplitWindows({
  *     labels: { defaultTitle: 'New tab' }, // or () => inject(MyTranslations).splitLabels
- *     bodyContainers: true, // body-right enabled, as the default
+ *     bodyContainers: true, // body-right as the default, plus body-dialog
  *     animationEngines: { css: new CssSplitAnimationEngine() },
  *     modes: { drawer: { extends: 'overlay', panelClass: 'drawer', animation: 'slide' } },
  *     containerDefaults: { animation: true },

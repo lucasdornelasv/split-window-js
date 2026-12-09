@@ -22,7 +22,7 @@ export interface SplitContainerElements<TElement = unknown> {
   readonly shell: TElement;
   /** The app host of a custom container, or the fixed host of a body container. */
   readonly host: TElement;
-  /** Backdrop of a body container with `backdrop: true`. */
+  /** Visible backdrop, supplied during opening and closing. */
   readonly backdrop: TElement | null;
   /** Element pushed by a body container in the `push` layout. */
   readonly pushTarget: TElement | null;
@@ -55,12 +55,17 @@ export interface SplitAnimationProperties {
  * - `collapse`: a curtain: the panel stays still in its final place and shows from the edge
  *   at the container side inward; in `push`, in step with the host size or page padding
  *   (`collapseReveal`);
+ * - `pulse`: briefly scales the shell up and returns it to its original size;
  * - `none`: no motion in that phase.
  *
  * Only `slide` and `collapse` animate the sizes of the layout. With the others, they change
  * at once: at the start of a show and at the end of a hide.
  */
-export type SplitBuiltInAnimationPreset = 'slide' | 'fade' | 'scale' | 'collapse' | 'none';
+export type SplitBuiltInAnimationPreset =
+  'slide' | 'fade' | 'scale' | 'collapse' | 'pulse' | 'none';
+
+/** Runtime phase of a container animation. */
+export type SplitAnimationPhase = 'show' | 'hide' | 'attention';
 
 /**
  * A built-in preset, or the name of a preset added to the engine (`addPreset`). An engine
@@ -74,6 +79,7 @@ export const SPLIT_ANIMATION_PRESETS: readonly SplitBuiltInAnimationPreset[] = [
   'fade',
   'scale',
   'collapse',
+  'pulse',
   'none',
 ];
 
@@ -85,7 +91,7 @@ export function isBuiltInAnimationPreset(preset: string): preset is SplitBuiltIn
 /** A side of the container, or `center` (`scale` only). */
 export type SplitAnimationOrigin = SplitBodySide | 'center';
 
-/** Options of one phase (show or hide), or of both when given at the top of `animation`. */
+/** Options of one phase, or shared options when given at the top of `animation`. */
 export interface SplitAnimationPhaseOptions {
   /** Default: `slide` for overlay and body push, `collapse` for custom push, `fade` for inline. */
   preset?: SplitAnimationPreset;
@@ -132,10 +138,11 @@ export interface SplitAnimationSettings {
   readonly respectReducedMotion: boolean;
 }
 
-/** Settings of both phases. */
+/** Settings of opening, closing and optional attention. */
 export interface SplitAnimationPhases {
   readonly show: SplitAnimationSettings;
   readonly hide: SplitAnimationSettings;
+  readonly attention?: SplitAnimationSettings;
 }
 
 /**
@@ -144,7 +151,7 @@ export interface SplitAnimationPhases {
  * from `from` to `to` and resolves (or returns) when it is done.
  */
 export interface SplitAnimationContext<TElement = unknown> {
-  readonly phase: 'show' | 'hide';
+  readonly phase: SplitAnimationPhase;
   readonly container: ContainerState<TElement>;
   readonly layout: SplitContainerLayout;
   readonly side: SplitBodySide;
@@ -230,7 +237,7 @@ export type SplitAnimationEngineInput<TElement = unknown> =
   | SplitAnimationEngineClass<TElement>
   | SplitAnimationFn<TElement>;
 
-/** What `animation.show` and `animation.hide` accept: a preset or the options of the phase. */
+/** What a phase accepts: a preset or its options. */
 export type SplitAnimationPhaseInput = SplitAnimationPreset | SplitAnimationPhaseOptions;
 
 /**
@@ -252,6 +259,8 @@ export interface SplitAnimationOptions<TElement = unknown> extends SplitAnimatio
   show?: SplitAnimationPhaseInput;
   /** Closing: overrides the shared options. */
   hide?: SplitAnimationPhaseInput;
+  /** Optional animation played when the open container requires attention. Default preset: pulse. */
+  attention?: SplitAnimationPhaseInput;
 }
 
 /**
@@ -277,7 +286,7 @@ export const SPLIT_DEFAULT_EASING: SplitEasing = SPLIT_EASINGS.decelerate;
 export const SPLIT_DEFAULT_HIDE_EASING: SplitEasing = SPLIT_EASINGS.accelerate;
 
 /** Default easing of a phase: `SPLIT_DEFAULT_EASING` on show, `SPLIT_DEFAULT_HIDE_EASING` on hide. */
-export function defaultEasing(phase: 'show' | 'hide'): SplitEasing {
+export function defaultEasing(phase: SplitAnimationPhase): SplitEasing {
   return phase === 'hide' ? SPLIT_DEFAULT_HIDE_EASING : SPLIT_DEFAULT_EASING;
 }
 
@@ -337,6 +346,7 @@ export function normalizeAnimation<TElement>(
   const options: SplitAnimationOptions<TElement> = { enabled: true, ...input };
   if (input.show !== undefined) options.show = normalizeAnimationPhase(input.show);
   if (input.hide !== undefined) options.hide = normalizeAnimationPhase(input.hide);
+  if (input.attention !== undefined) options.attention = normalizeAnimationPhase(input.attention);
   return options;
 }
 
@@ -353,11 +363,14 @@ export function mergeAnimation<TElement>(
   const a = normalizeAnimation(first);
   const b = normalizeAnimation(second);
   const merged: SplitAnimationOptions<TElement> = { ...a, ...b };
-  for (const phase of ['show', 'hide'] as const) {
+  for (const phase of ['show', 'hide', 'attention'] as const) {
     const lower: Record<string, unknown> = { ...(a[phase] as SplitAnimationPhaseOptions) };
-    for (const key of SPLIT_ANIMATION_PHASE_KEYS) if (b[key] !== undefined) delete lower[key];
+    for (const key of SPLIT_ANIMATION_PHASE_KEYS) {
+      if (b[key] !== undefined && (phase !== 'attention' || key !== 'preset')) delete lower[key];
+    }
     const result = { ...lower, ...(b[phase] as SplitAnimationPhaseOptions | undefined) };
-    if (Object.keys(result).length > 0) merged[phase] = result;
+    if (Object.keys(result).length > 0 || (phase === 'attention' && (a.attention || b.attention)))
+      merged[phase] = result;
     else delete merged[phase];
   }
   return merged;
@@ -371,8 +384,8 @@ export interface SplitAnimationTarget {
 }
 
 /**
- * Settings of both phases: the shared options under `show`/`hide`, with the defaults
- * (preset by layout, origin, distance, scale) filled in.
+ * Resolves show, hide and opt-in attention from the shared options and phase overrides.
+ * Attention uses its own preset or pulse by default.
  */
 export function resolveAnimation<TElement>(
   input: SplitAnimationInput<TElement> | undefined,
@@ -383,11 +396,17 @@ export function resolveAnimation<TElement>(
   for (const key of SPLIT_ANIMATION_PHASE_KEYS) {
     if (options[key] !== undefined) (shared as Record<string, unknown>)[key] = options[key];
   }
-  const phase = (own: SplitAnimationPhaseInput | undefined): SplitAnimationSettings => {
-    const p = { ...shared, ...normalizeAnimationPhase(own) };
-    const preset = p.preset ?? defaultAnimationPreset(target.layout, target.kind);
+  const phase = (
+    own: SplitAnimationPhaseInput | undefined,
+    attention = false,
+  ): SplitAnimationSettings => {
+    const local = normalizeAnimationPhase(own);
+    const p = { ...shared, ...local };
+    const preset = attention
+      ? (local.preset ?? 'pulse')
+      : (p.preset ?? defaultAnimationPreset(target.layout, target.kind));
     const origin: SplitAnimationOrigin =
-      preset === 'scale'
+      preset === 'scale' || preset === 'pulse'
         ? (p.origin ?? 'center')
         : p.origin && p.origin !== 'center'
           ? p.origin
@@ -403,7 +422,11 @@ export function resolveAnimation<TElement>(
       respectReducedMotion: options.respectReducedMotion ?? true,
     };
   };
-  return { show: phase(options.show), hide: phase(options.hide) };
+  return {
+    show: phase(options.show),
+    hide: phase(options.hide),
+    ...(options.attention !== undefined && { attention: phase(options.attention, true) }),
+  };
 }
 
 /**
@@ -528,7 +551,7 @@ export function validateAnimation(option: string, value: unknown): void {
     }
   }
   validatePhase(option, options);
-  for (const phase of ['show', 'hide'] as const) {
+  for (const phase of ['show', 'hide', 'attention'] as const) {
     const own = options[phase];
     if (own === undefined) continue;
     if (typeof own === 'string' || (typeof own === 'object' && own !== null)) {

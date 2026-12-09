@@ -5,7 +5,7 @@ import { NoteTabComponent } from '../shared/tabs';
 
 const CODE = `// app.config.ts
 providers: [
-  // only body-right, no tab limit, as the default container
+  // body-right as the default container and body-dialog for dialogs
   provideSplitWindows({ bodyContainers: true }),
 ]
 

@@ -55,6 +55,10 @@ manager.containerTransitions.subscribe(({ key, phase, state }) => ...);
 - Dentro do componente, prefira os signals do `SplitActiveWindow` (`containerKey()`, `label()`, `isActive()`), que já seguem esses eventos.
 - Para tratar a aba como uma requisição RxJS, use `ref.asRequest()` (emite o resultado do `close`) e `ref.attachTo(subscription)` (liga a aba a uma `Subscription`); veja o [início rápido](inicio-rapido.md#a-aba-como-requisição).
 
+## Clique no backdrop
+
+`manager.backdropClick` emite `{ key, originalEvent }` quando o backdrop intercepta um clique. Em `manager.containerTransitions`, a fase opcional `attention` indica a animação do painel em resposta a esse clique. O log da tela [Modos e animação](modos-e-animacao.md#backdrop) mostra os dois eventos.
+
 ## Links
 
 - Tela de demonstração: [`#/eventos`](http://localhost:4200/#/eventos)

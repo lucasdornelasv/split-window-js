@@ -5,13 +5,14 @@ import type { SplitWindowRef } from '../controller/split-window-ref.js';
 export type SplitBodySide = 'left' | 'right' | 'top' | 'bottom';
 
 /** Reserved keys of the body containers. */
-export type SplitBodyContainerKey = `body-${SplitBodySide}`;
+export type SplitBodyPlacement = SplitBodySide | 'dialog';
+export type SplitBodyContainerKey = `body-${SplitBodyPlacement}`;
 
 /** All body sides, in a stable order. */
 export const SPLIT_BODY_SIDES: readonly SplitBodySide[] = ['left', 'right', 'top', 'bottom'];
 
 /** Returns the reserved container key of a body side. */
-export function bodyContainerKey(side: SplitBodySide): SplitBodyContainerKey {
+export function bodyContainerKey(side: SplitBodyPlacement): SplitBodyContainerKey {
   return `body-${side}`;
 }
 
@@ -47,12 +48,23 @@ export type SplitCloseGuard = (
 ) => boolean | Promise<boolean> | Observable<boolean>;
 
 /** Veto for moves. `index` is absent while dragging, before the drop. */
-export type SplitMoveGuard = (target: { containerKey: string; index?: number }) => boolean;
+export type SplitMoveGuard = (target: {
+  containerKey: string;
+  panelKey?: string;
+  index?: number;
+}) => boolean;
+
+/** Selects whether an opening may reuse an open panel or create one. */
+export type SplitOpenMode = 'auto' | 'tab' | 'painel';
 
 /** Options of `open()` understood by the core. Adapters extend this with their own options. */
 export interface SplitWindowOptions {
   /** Target container. Without a value, the default container is used. */
   containerKey?: string;
+  /** Targets an existing panel directly. */
+  panelKey?: string;
+  /** Default: auto, using the container's open preference. */
+  openMode?: SplitOpenMode;
   /** Tab title. Without a value, `labels.defaultTitle` of the config ('Nova aba'). */
   title?: string;
   /** Numbering group. Without a value, the default group. */
@@ -70,6 +82,7 @@ export interface SplitWindowOptions {
 /** Context passed to `maxTabs` functions and overflow/reject handlers. */
 export interface SplitCapacityContext {
   containerKey: string;
+  panelKey?: string;
   /** Current tabs, in strip order. */
   tabs: readonly SplitWindowRef[];
   /** Options of the arriving tab. */
@@ -93,6 +106,38 @@ export type SplitRejectDecision =
   { action: 'throw' | 'cancel' } | { action: 'redirect'; containerKey: string };
 
 export type SplitRejectHandler = (ctx: SplitCapacityContext) => SplitRejectDecision;
+
+/** Admission and presentation of contents in one panel. */
+export interface SplitTabsOptions {
+  /** False hides the strip and allows a single content in the panel. */
+  enabled?: boolean;
+  /** Hides the strip until there are at least two contents. */
+  showWhenMultiple?: boolean;
+  /** Number of contents, or a predicate that returns true when full. */
+  max?: number | ((context: SplitCapacityContext) => boolean);
+  canOpen?: (context: SplitCapacityContext) => boolean;
+  onFull?: SplitOverflowStrategy | SplitOverflowHandler;
+  onReject?: SplitRejectStrategy | SplitRejectHandler;
+}
+
+/** Available to panel guards for both openings and transfers. */
+export interface SplitPanelCapacityContext {
+  containerKey: string;
+  panels: readonly { panelKey: string; contents: readonly SplitWindowRef[] }[];
+  incoming: SplitWindowOptions;
+  incomingPanelKey?: string;
+  source: 'open' | 'move';
+}
+
+/** Admission of panels belonging to a container. */
+export interface SplitStackOptions {
+  enabled?: boolean;
+  /** Number of panels, or a predicate that returns true when full. */
+  max?: number | ((context: SplitPanelCapacityContext) => boolean);
+  canOpen?: (context: SplitPanelCapacityContext) => boolean;
+  onFull?: 'reject' | ((context: SplitPanelCapacityContext) => { action: 'reject' });
+  onReject?: SplitRejectStrategy | ((context: SplitPanelCapacityContext) => SplitRejectDecision);
+}
 
 /** A length: a number in px, or a string in `px`, `vw`, `vh` or `%` (of the reference area). */
 export type SplitLength = number | string;
@@ -119,17 +164,49 @@ export interface SplitExpandOptions<THost = unknown> {
  * - `inline`: the panel fills its host (default of custom containers; invalid on the body).
  * - `push`: the panel takes space next to the content and pushes it while open.
  * - `overlay`: the panel floats over the content (default of body containers).
+ * - `dialog`: a floating panel positioned within the viewport or its parent.
  */
-export type SplitContainerLayout = 'inline' | 'push' | 'overlay';
+export type SplitContainerLayout = 'inline' | 'push' | 'overlay' | 'dialog';
 
 /** All layouts, in a stable order. */
 export const SPLIT_CONTAINER_LAYOUTS: readonly SplitContainerLayout[] = [
   'inline',
   'push',
   'overlay',
+  'dialog',
 ];
 
+/** Visual and pointer behavior of a container backdrop. */
+export interface SplitBackdropOptions {
+  /** Covers the viewport when true, or the container host's parent when false. */
+  viewport?: boolean;
+  /** Paints the backdrop. Default: true when enabled. */
+  visible?: boolean;
+  /** Prevents pointer events from reaching the content behind the backdrop. Default: true. */
+  blockOutsideClick?: boolean;
+  /** Requests dismissal of the container's tabs on an outside click. Default: false. */
+  closeOnOutsideClick?: boolean;
+}
+
+/** True enables the default backdrop, false disables it, and an object overrides its options. */
+export type SplitBackdropInput = boolean | SplitBackdropOptions;
+
+/** Merges backdrop defaults with overrides, with booleans resetting the previous layer. */
+export function mergeBackdrop(
+  defaults: SplitBackdropInput | undefined,
+  own: SplitBackdropInput | undefined,
+): SplitBackdropInput | undefined {
+  if (typeof defaults === 'object' && typeof own === 'object') return { ...defaults, ...own };
+  return own ?? defaults;
+}
+
 export interface SplitContainerOptions<THost = unknown> {
+  /** Name shown in the list of destinations. Defaults to the registration key. */
+  name?: string;
+  tabs?: SplitTabsOptions;
+  stack?: SplitStackOptions;
+  /** First destination attempted by openMode: auto. Default: tab. */
+  openPreference?: Exclude<SplitOpenMode, 'auto'>;
   /**
    * Display mode. The core only checks its shape (a name, an object or a function); the
    * adapter resolves it (built-in layouts, registered modes, classes...).
@@ -149,16 +226,18 @@ export interface SplitContainerOptions<THost = unknown> {
    * Default: the document body.
    */
   pushTarget?: THost | string;
-  /** Fixed limit, or a function that returns `true` when the container is full for the arriving tab. */
+  /** @deprecated Use tabs.max. */
   maxTabs?: number | ((ctx: SplitCapacityContext) => boolean);
-  /** What to do when full. Default: `'reject'`. */
+  /** @deprecated Use tabs.onFull. */
   onFull?: SplitOverflowStrategy | SplitOverflowHandler;
-  /** Destination of a rejected tab. Default: `'throw'`. */
+  /** @deprecated Use tabs.onReject. */
   onReject?: SplitRejectStrategy | SplitRejectHandler;
   /** Closes (hides) the container when it becomes empty, without unregistering. */
   closeWhenEmpty?: boolean;
   /** Name shown in drop zones. Default: the key. */
   label?: string;
+  /** Backdrop displayed or used to handle clicks outside the open container. */
+  backdrop?: SplitBackdropInput;
   /** Size of the floating drop panel shown while the container is closed. */
   closedDropZone?: { width?: number; height?: number };
   /** Anchor of the floating drop panel when the host was never measured. */
@@ -167,13 +246,10 @@ export interface SplitContainerOptions<THost = unknown> {
   expand?: SplitExpandOptions<THost> | false;
 }
 
-export interface SplitBodyContainerOptions<THost = unknown> extends Omit<
+export type SplitBodyContainerOptions<THost = unknown> = Omit<
   SplitContainerOptions<THost>,
   'closedDropZoneAnchor' | 'side'
-> {
-  /** Blocks the page behind the container while it is open. Default: `false`. */
-  backdrop?: boolean;
-}
+>;
 
 export interface SplitBodyContainersConfig<THost = unknown> {
   /** Applies to every enabled side. */
@@ -182,8 +258,10 @@ export interface SplitBodyContainersConfig<THost = unknown> {
   right?: boolean | SplitBodyContainerOptions<THost>;
   top?: boolean | SplitBodyContainerOptions<THost>;
   bottom?: boolean | SplitBodyContainerOptions<THost>;
-  /** Makes this side the default container. */
-  default?: SplitBodySide;
+  /** Registers a body-level dialog. */
+  dialog?: boolean | SplitBodyContainerOptions<THost>;
+  /** Makes this body container the default. */
+  default?: SplitBodyPlacement;
 }
 
 /** Texts used by the library. Translate them through the config. */
@@ -252,11 +330,17 @@ export interface TabState {
   readonly ordinal: number;
   readonly closable: boolean;
   readonly containerKey: string;
+  readonly panelKey?: string;
 }
 
 /** State of a container, as seen by the engine. */
 export interface ContainerState<THost = unknown> {
+  /** Engine routing key. */
   readonly key: string;
+  readonly containerKey?: string;
+  readonly panelKey?: string;
+  readonly stackEnabled?: boolean;
+  readonly name?: string;
   readonly kind: 'custom' | 'body';
   readonly side: SplitBodySide | null;
   /** The host. `null` on body containers: the engine creates it in `mountContainer`. */
@@ -284,6 +368,7 @@ export interface SplitContainerView<THost = unknown> {
   readonly container: ContainerState<THost>;
   readonly tabs: readonly SplitTabView[];
   readonly activeId: string | null;
+  readonly showTabs?: boolean;
   /** A "close all" is running on this container. */
   readonly closingAll: boolean;
   /** The full screen button is available. */
@@ -297,6 +382,8 @@ export interface SplitTabMovedEvent {
   type: 'reordered' | 'containerChanged';
   fromKey: string;
   toKey: string;
+  fromPanelKey?: string;
+  toPanelKey?: string;
   fromIndex: number;
   toIndex: number;
   label: string;
@@ -309,8 +396,17 @@ export interface SplitTabRejectedEvent {
   redirectTo?: string;
 }
 
+/** A panel changing its registered container. */
+export interface SplitPanelMovedEvent {
+  panelKey: string;
+  fromContainerKey: string;
+  toContainerKey: string;
+}
+
 export interface SplitContainerStateChange {
   key: string;
+  panelKey?: string;
+  containerKey?: string;
   open: boolean;
   expanded: boolean;
 }
@@ -323,6 +419,7 @@ export interface SplitCloseAllResult {
 
 export interface SplitDismissAllOptions {
   containerKey?: string;
+  panelKey?: string;
   reason?: any;
   force?: boolean;
 }

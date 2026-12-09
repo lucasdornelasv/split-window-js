@@ -356,6 +356,125 @@ describe('modes and animations', () => {
     });
   });
 
+  describe('mode defaults and dialogs', () => {
+    it('applies inherited mode limits before opening the first tab and honors local overrides', () => {
+      setup({
+        containerDefaults: { maxTabs: 4 },
+        modes: {
+          limited: {
+            extends: 'dialog',
+            tabs: { enabled: true },
+            stack: { enabled: false },
+            maxTabs: 1,
+          },
+          named: { extends: 'limited', label: 'Named' },
+        },
+      });
+      registry.registerContainer('strict', hostEl(), { mode: 'named' });
+      registry.registerContainer('relaxed', hostEl(), { mode: 'named', maxTabs: 2 });
+      registry.useBodyContainers({
+        defaults: { mode: 'named' },
+        right: { maxTabs: 2 },
+        left: true,
+      });
+
+      for (const key of ['strict', 'body-left']) {
+        manager.open(Tab, { containerKey: key });
+        expect(() => manager.open(Tab, { containerKey: key })).toThrow();
+      }
+      for (const key of ['relaxed', 'body-right']) {
+        manager.open(Tab, { containerKey: key });
+        manager.open(Tab, { containerKey: key });
+        expect(() => manager.open(Tab, { containerKey: key })).toThrow();
+      }
+    });
+
+    it('emits blocked clicks and honors tab guards for backdrop dismissal', async () => {
+      const parent = hostEl();
+      const host = document.createElement('div');
+      parent.append(host);
+      const options = {
+        backdrop: { viewport: false, visible: false, closeOnOutsideClick: true },
+      };
+      registry.registerContainer('panel', host, options);
+      const guarded = manager.open(Tab, { containerKey: 'panel', canClose: () => false });
+      const clicks: string[] = [];
+      manager.backdropClick.subscribe(({ key }) => clicks.push(key));
+      const backdrop = parent.querySelector<HTMLElement>('.split-container-backdrop')!;
+      expect(backdrop.classList.contains('split-container-backdrop--visible')).toBe(false);
+      expect(backdrop.style.position).toBe('absolute');
+
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+      backdrop.dispatchEvent(click);
+      await settle();
+      expect(click.defaultPrevented).toBe(true);
+      expect(clicks).toEqual(['panel']);
+      expect(guarded.isOpen).toBe(true);
+      expect(backdrop.hidden).toBe(false);
+
+      await guarded.dismiss(undefined, { force: true });
+      const next = manager.open(Tab, { containerKey: 'panel' });
+      backdrop.click();
+      await settle();
+      expect(next.isOpen).toBe(false);
+      expect(backdrop.hidden).toBe(true);
+    });
+
+    it('centers in the viewport and repositions in the parent without replacing the tab', async () => {
+      const parent = hostEl();
+      const host = document.createElement('div');
+      parent.append(host);
+      registry.registerContainer('dialog', host, { mode: 'dialog' });
+
+      const tab = manager.open(Tab, { containerKey: 'dialog' });
+      const panel = shell(tab.panelKey!);
+      const initial = panel.parentElement!;
+      expect(initial.parentElement).toBe(document.body);
+      expect(initial.style.position).toBe('fixed');
+      expect(initial.style.justifyItems).toBe('center');
+      expect(initial.style.alignItems).toBe('center');
+      expect(panel.getAttribute('role')).toBe('dialog');
+      expect(panel.getAttribute('aria-modal')).toBe('true');
+      expect(panel.getAttribute('aria-label')).toBe('dialog');
+
+      registry.updateContainerOptions('dialog', {
+        mode: {
+          extends: 'dialog',
+          position: { vertical: 'top' },
+          label: 'Nome do modo',
+          backdrop: true,
+        },
+        label: 'Detalhes',
+        backdrop: false,
+        position: {
+          viewport: false,
+          horizontal: 'right',
+          margin: { right: 16, top: '2rem' },
+        },
+      });
+
+      expect(initial.isConnected).toBe(false);
+      expect(shell(tab.panelKey!)).toBe(panel);
+      expect(tab.isOpen).toBe(true);
+      const layer = panel.parentElement!;
+      expect(layer.parentElement).toBe(parent);
+      expect(parent.style.position).toBe('relative');
+      expect(layer.style.position).toBe('absolute');
+      expect(layer.style.justifyItems).toBe('right');
+      expect(layer.style.alignItems).toBe('start');
+      expect(layer.style.paddingRight).toBe('16px');
+      expect(layer.style.paddingTop).toBe('2rem');
+      expect(panel.hasAttribute('aria-modal')).toBe(false);
+      expect(panel.getAttribute('aria-label')).toBe('Detalhes');
+
+      await tab.close();
+      expect(layer.hidden).toBe(true);
+      registry.unregisterContainer('dialog');
+      expect(layer.isConnected).toBe(false);
+      expect(parent.style.position).toBe('');
+    });
+  });
+
   describe('animation engines', () => {
     it('a custom engine receives elements, frames and a signal, and controls the end', async () => {
       const { calls, fn, finish } = controlledEngine();
@@ -793,7 +912,7 @@ describe('modes and animations', () => {
       expect(manager.getExpandedContainer()).toBe('a');
       expect(shell('a').classList).toContain('split-container--expanded');
       manager.restoreContainer('a');
-      expect(states).toEqual([
+      expect(states).toMatchObject([
         { key: 'a', open: true, expanded: true },
         { key: 'a', open: true, expanded: false },
       ]);

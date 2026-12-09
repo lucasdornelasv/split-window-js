@@ -26,6 +26,8 @@ export interface KeyframesSplitAnimationPreset {
   show?: SplitKeyframesInput;
   /** Keyframes of the shell on hide. Without it, those of `show`, played backwards. */
   hide?: SplitKeyframesInput;
+  /** Keyframes of the shell when it requires attention. */
+  attention?: SplitKeyframesInput;
   /**
    * Host size (custom `push`). Arrays play backwards on hide. Without it, the host size
    * animates only with `sizes`.
@@ -36,8 +38,6 @@ export interface KeyframesSplitAnimationPreset {
    * animates only with `sizes`.
    */
   push?: SplitKeyframesInput;
-  /** Backdrop. Arrays play backwards on hide. Default: a fade. */
-  backdrop?: SplitKeyframesInput;
   /**
    * Animates the host size and the page padding from the frames, like `slide`. Default:
    * `false`: they change at once, at the start of a show and at the end of a hide.
@@ -105,7 +105,7 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
     if (typeof preset !== 'object' || preset === null) {
       throw new SplitInvalidOptionError(`presets.${name}`, preset, 'objeto de preset');
     }
-    for (const key of ['show', 'hide', 'host', 'push', 'backdrop'] as const) input(key);
+    for (const key of ['show', 'hide', 'attention', 'host', 'push'] as const) input(key);
     if (preset.sizes !== undefined && typeof preset.sizes !== 'boolean') {
       throw new SplitInvalidOptionError(`presets.${name}.sizes`, preset.sizes, 'boolean');
     }
@@ -170,7 +170,7 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
     const targets: SplitKeyframesTarget[] = [];
     const shell = preset ? this.presetShellKeyframes(preset, ctx) : this.shellKeyframes(ctx);
     targets.push({ element: elements.shell, keyframes: shell });
-    if (ctx.options.preset === 'none') return targets;
+    if (phase === 'attention' || ctx.options.preset === 'none') return targets;
 
     // Keyframes of the preset always play; the ones from the frames only when sizes animate.
     const sizes = this.animatesSizes(ctx);
@@ -192,10 +192,7 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
       const show = phase === 'show';
       targets.push({
         element: elements.backdrop,
-        keyframes: this.read(preset?.backdrop, ctx, true) ?? [
-          { opacity: show ? 0 : 1 },
-          { opacity: show ? 1 : 0 },
-        ],
+        keyframes: [{ opacity: show ? 0 : 1 }, { opacity: show ? 1 : 0 }],
       });
     }
     return targets;
@@ -227,6 +224,7 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
     preset: KeyframesSplitAnimationPreset,
     ctx: SplitAnimationContext<HTMLElement>,
   ): Keyframe[] {
+    if (ctx.phase === 'attention') return this.read(preset.attention, ctx, false) ?? [];
     const own = ctx.phase === 'show' ? preset.show : preset.hide;
     if (own) return this.read(own, ctx, false)!;
     const other = ctx.phase === 'show' ? preset.hide : preset.show;
@@ -255,6 +253,10 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
     let out: Keyframe;
     let open: Keyframe;
     switch (options.preset) {
+      case 'pulse': {
+        const transformOrigin = scaleTransformOrigin(options.origin);
+        return [1, 1.04, 1].map((scale) => ({ transform: `scale(${scale})`, transformOrigin }));
+      }
       case 'slide':
         out = { transform: slideTransform(options.origin, options.distance) };
         open = { transform: 'none' };

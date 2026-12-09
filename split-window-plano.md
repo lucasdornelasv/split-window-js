@@ -693,6 +693,7 @@ O workspace inclui um app de demonstração com uma tela por tema e um playgroun
 | Início rápido | `provideSplitWindows()`, `useBodyContainers()` e um `open()` simples |
 | Containers | Containers registrados pela diretiva e por `registerContainer`, em várias posições da página, e o container padrão |
 | Containers do body | Os quatro lados, `defaults` com sobrescrita por lado, `size`, `backdrop` e reconfiguração |
+| Modos e animação | Layouts, padrões sobrescrevíveis por container, diálogo fixo ou ancorado, modos customizados e motores de animação |
 | Abas e numeração | Títulos, grupos, números, `setTitle()` e ativação |
 | Limite de abas | `maxTabs` como número e como função, cada estratégia de `onFull` e de `onReject`, e handlers customizados |
 | Fechamento | `closable`, `canClose` com `boolean`, `Promise` e `Observable`, confirmação com modal, `force` e o fechar tudo sequencial |

@@ -1,13 +1,15 @@
 import type { Type } from '@angular/core';
 import {
   mergeAnimation,
+  mergeBackdrop,
+  SplitStyleStash,
   type ContainerState,
+  type SplitContainerOptions,
   type SplitAnimationFrame,
   type SplitAnimationInput as CoreAnimationInput,
   type SplitBodySide,
   type SplitContainerLayout,
   type SplitRect,
-  type SplitStyleStash,
 } from '@split-window/core';
 import type {
   SplitAnimationInput,
@@ -18,8 +20,37 @@ import type {
 /** One class, several separated by spaces, or a list. */
 export type SplitClassInput = string | readonly string[];
 
-/** What a mode (or a container) can set besides the layout behavior. */
-export interface SplitModeSettings {
+/** Position of a dialog within the viewport or the container host's parent. */
+export interface SplitContainerPosition {
+  /** Anchors to the viewport (default). False anchors to the container host's parent. */
+  viewport?: boolean;
+  horizontal?: 'left' | 'center' | 'right';
+  vertical?: 'top' | 'center' | 'bottom';
+  /** CSS padding shorthand, pixels, or independent margins for the four edges. */
+  margin?: string | number | Partial<Record<SplitBodySide, string | number>>;
+  /** CSS height. Defaults to the height of the content, capped by the available space. */
+  height?: string;
+}
+
+/** Container options that a mode can supply as defaults. */
+export interface SplitModeSettings extends Pick<
+  SplitContainerOptions<HTMLElement>,
+  | 'name'
+  | 'tabs'
+  | 'stack'
+  | 'openPreference'
+  | 'maxTabs'
+  | 'onFull'
+  | 'onReject'
+  | 'closeWhenEmpty'
+  | 'label'
+  | 'closedDropZone'
+  | 'closedDropZoneAnchor'
+  | 'expand'
+  | 'backdrop'
+> {
+  /** Positioning of the dialog layout. */
+  position?: SplitContainerPosition;
   /** Edge the panel docks to (custom containers). Default: `'right'`. */
   side?: SplitBodySide;
   /** Panel size on the side axis: '360px', '30vw'. */
@@ -124,7 +155,7 @@ export abstract class SplitContainerMode {
 
   /** The container fully closed: moved out by its size toward the side, or transparent inline. */
   protected closedFrame(ctx: SplitModeContext, open: SplitAnimationFrame): SplitAnimationFrame {
-    if (this.layout === 'inline') return { ...open, opacity: 0 };
+    if (this.layout === 'inline' || this.layout === 'dialog') return { ...open, opacity: 0 };
     return { ...open, rect: offsetRect(open.rect, ctx.side) };
   }
 }
@@ -172,15 +203,9 @@ export class PushSplitContainerMode extends SplitContainerMode {
   readonly layout = 'push' as const;
 
   override open(ctx: SplitModeContext): void {
-    const { elements, side, styles, document } = ctx;
+    const { elements, side, styles } = ctx;
     if (ctx.kind === 'body') {
-      const target = elements.pushTarget ?? document.body;
-      const property = `padding-${side}`;
-      const base = computed(target, property) || '0px';
-      const size = ctx.size ?? '0px';
-      ctx.data['pushFrom'] = base;
-      styles.set(target, property, `calc(${base} + ${size})`);
-      styles.set(document.documentElement, `--split-body-offset-${side}`, size);
+      addBodyPush(ctx);
       return;
     }
     const { host, shell } = elements;
@@ -207,13 +232,15 @@ export class PushSplitContainerMode extends SplitContainerMode {
     styles.set(shell, '--split-size', size);
   }
 
+  override close(ctx: SplitModeContext): void {
+    releaseBodyPush(ctx);
+  }
+
   protected override openFrame(ctx: SplitModeContext): SplitAnimationFrame {
     const frame = super.openFrame(ctx);
     if (ctx.kind === 'body') {
-      const target = ctx.elements.pushTarget ?? ctx.document.body;
-      const property = `padding-${ctx.side}`;
-      const value = computed(target, property) || target.style.getPropertyValue(property);
-      return { ...frame, push: value || null };
+      const group = bodyPushOf.get(ctx)?.padding;
+      return { ...frame, push: group ? pushLength(group) : null };
     }
     return { ...frame, hostSize: (ctx.data['hostSize'] as string | undefined) ?? null };
   }
@@ -224,9 +251,92 @@ export class PushSplitContainerMode extends SplitContainerMode {
   ): SplitAnimationFrame {
     const frame = super.closedFrame(ctx, open);
     if (ctx.kind === 'body') {
-      return { ...frame, push: (ctx.data['pushFrom'] as string | undefined) ?? '0px' };
+      const group = bodyPushOf.get(ctx)?.padding;
+      return { ...frame, push: group ? pushLength(group, ctx) : '0px' };
     }
     return { ...frame, hostSize: '0px' };
+  }
+}
+
+/** A floating dialog centered in the viewport by default. */
+export class DialogSplitContainerMode extends SplitContainerMode {
+  readonly layout = 'dialog' as const;
+
+  override settings(): SplitModeSettings {
+    return { closeWhenEmpty: true };
+  }
+}
+
+interface BodyPushGroup {
+  element: HTMLElement;
+  property: string;
+  base: string;
+  styles: SplitStyleStash;
+  sizes: Map<SplitModeContext, string>;
+}
+
+const bodyPushGroups = new WeakMap<HTMLElement, Map<string, BodyPushGroup>>();
+const bodyPushOf = new WeakMap<
+  SplitModeContext,
+  { padding: BodyPushGroup; offset: BodyPushGroup }
+>();
+
+function bodyPushGroup(
+  ctx: SplitModeContext,
+  element: HTMLElement,
+  property: string,
+  base: string,
+): BodyPushGroup {
+  let properties = bodyPushGroups.get(element);
+  if (!properties) bodyPushGroups.set(element, (properties = new Map()));
+  let group = properties.get(property);
+  if (!group) {
+    group = {
+      element,
+      property,
+      base,
+      styles: new SplitStyleStash(ctx.styles.writer),
+      sizes: new Map(),
+    };
+    properties.set(property, group);
+  }
+  return group;
+}
+
+function pushLength(group: BodyPushGroup, exclude?: SplitModeContext): string {
+  const sizes = [...group.sizes].filter(([ctx]) => ctx !== exclude).map(([, size]) => size);
+  const parts = group.base ? [group.base, ...sizes] : sizes;
+  return parts.length > 1 ? `calc(${parts.join(' + ')})` : (parts[0] ?? '0px');
+}
+
+function addBodyPush(ctx: SplitModeContext): void {
+  const target = ctx.elements.pushTarget ?? ctx.document.body;
+  const property = `padding-${ctx.side}`;
+  const padding = bodyPushGroup(ctx, target, property, computed(target, property) || '0px');
+  const offset = bodyPushGroup(
+    ctx,
+    ctx.document.documentElement,
+    `--split-body-offset-${ctx.side}`,
+    '',
+  );
+  bodyPushOf.set(ctx, { padding, offset });
+  for (const group of [padding, offset]) {
+    group.sizes.set(ctx, ctx.size ?? '0px');
+    group.styles.set(group.element, group.property, pushLength(group));
+  }
+}
+
+function releaseBodyPush(ctx: SplitModeContext): void {
+  const groups = bodyPushOf.get(ctx);
+  if (!groups) return;
+  bodyPushOf.delete(ctx);
+  for (const group of [groups.padding, groups.offset]) {
+    group.sizes.delete(ctx);
+    if (group.sizes.size) group.styles.set(group.element, group.property, pushLength(group));
+    else {
+      group.styles.restore();
+      bodyPushGroups.get(group.element)?.delete(group.property);
+    }
   }
 }
 
@@ -323,6 +433,20 @@ const SETTING_KEYS = [
   'hostClass',
   'panelClass',
   'backdropClass',
+  'position',
+  'name',
+  'tabs',
+  'stack',
+  'openPreference',
+  'maxTabs',
+  'onFull',
+  'onReject',
+  'closeWhenEmpty',
+  'label',
+  'closedDropZone',
+  'closedDropZoneAnchor',
+  'expand',
+  'backdrop',
 ] as const;
 
 /** Only the settings of an object (mode definition or container options). */
@@ -343,21 +467,42 @@ export function pickModeSettings(source: object | null | undefined): SplitModeSe
 export function mergeModeSettings(...layers: SplitModeSettings[]): SplitModeSettings {
   const result: SplitModeSettings = {};
   for (const layer of layers) {
-    if (layer.side !== undefined) result.side = layer.side;
-    if (layer.size !== undefined) result.size = layer.size;
-    if (layer.pushTarget !== undefined) result.pushTarget = layer.pushTarget;
+    const {
+      position,
+      backdrop,
+      tabs,
+      stack,
+      hostClass,
+      panelClass,
+      backdropClass,
+      animation,
+      ...options
+    } = pickModeSettings(layer);
+    Object.assign(result, options);
+    if (tabs || result.tabs)
+      result.tabs = {
+        ...result.tabs,
+        ...(options.maxTabs !== undefined && { max: options.maxTabs }),
+        ...(options.onFull !== undefined && { onFull: options.onFull }),
+        ...(options.onReject !== undefined && { onReject: options.onReject }),
+        ...tabs,
+      };
+    if (stack) result.stack = { ...result.stack, ...stack };
+    if (backdrop !== undefined) result.backdrop = mergeBackdrop(result.backdrop, backdrop);
+    if (position) result.position = { ...result.position, ...position };
+    const classes = { hostClass, panelClass, backdropClass };
     for (const key of ['hostClass', 'panelClass', 'backdropClass'] as const) {
-      const value = layer[key];
+      const value = classes[key];
       if (value === undefined) continue;
       const previous = result[key];
       const list = (v: SplitClassInput | undefined) =>
         v === undefined ? [] : typeof v === 'string' ? [v] : [...v];
       result[key] = [...list(previous), ...list(value)];
     }
-    if (layer.animation !== undefined) {
+    if (animation !== undefined) {
       result.animation = mergeAnimation(
         result.animation as CoreAnimationInput<HTMLElement> | undefined,
-        layer.animation as CoreAnimationInput<HTMLElement>,
+        animation as CoreAnimationInput<HTMLElement>,
       ) as SplitAnimationOptions;
     }
   }

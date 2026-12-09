@@ -1,23 +1,23 @@
 # Playground
 
-O playground monta, numa tela só, qualquer combinação de containers e de opções. Ele tem sete containers de exemplo:
+O playground monta, numa tela só, qualquer combinação de containers e de opções. Ele tem oito containers de exemplo:
 
-- três da página: `esquerdo`, `direito` e `inferior`, em hosts ao lado e abaixo de um "conteúdo da página", para ver `push` e `overlay` em ação;
-- os quatro do body: `body-left`, `body-right`, `body-top` e `body-bottom`.
+- três da página: `esquerdo`, `direito` e `inferior`, em hosts ao lado e abaixo de um "conteúdo da página", para experimentar `push`, `overlay` e `dialog`;
+- os cinco do body: `body-left`, `body-right`, `body-top`, `body-bottom` e `body-dialog`.
 
 Cada container pode ser ativado ou desativado, escolhido como padrão e editado individualmente. As mudanças valem na hora:
 
 - os containers do body são reconfigurados com `useBodyContainers()`, e as abas abertas neles continuam;
-- um container da página é registrado de novo, e as abas dele recebem `dismiss('container-removed')`;
+- os containers da página são atualizados com `updateContainerOptions()`, que preserva as abas abertas. Desativar um container o desregistra e encerra suas abas;
 - o padrão é aplicado com `setDefaultContainer()`. "Automático" volta ao padrão automático, o primeiro container configurado, e a tela mostra o padrão em vigor.
 
 As opções de abertura valem para o próximo `open()`. A tela mostra o código equivalente, pronto para copiar, com só as opções diferentes do padrão da biblioteca. Os erros (`SplitInvalidOptionError`, `SplitContainerFullError`...) aparecem na própria página.
 
-As opções globais do `provideSplitWindows()` (`labels`, `bodySize`, `containerDefaults`, `animationEngines`, `modes`...) só valem na inicialização. Por isso o código mostra a configuração do app de demonstração, que registra os motores `css` e `keyframes` (os dois com o preset próprio `pop`, de [pop-preset.ts](../../apps/demo-angular/src/app/shared/pop-preset.ts)) e o modo `drawer` usados nos campos.
+As opções globais do `provideSplitWindows()` (`labels`, `bodySize`, `containerDefaults`, `animationEngines`, `modes`...) só valem na inicialização. Por isso o código mostra a configuração do app de demonstração, que registra os motores `css` e `keyframes` (os dois com o preset próprio `pop`, de [pop-preset.ts](../../apps/demo-angular/src/app/shared/pop-preset.ts)) e o modo `drawer`. Ao selecionar `dialogo-demo` num container ativo, o código também inclui a definição desse modo.
 
 ## Exemplo
 
-Com os valores iniciais (`esquerdo` e `body-right` ativos), o código gerado é:
+Com os valores iniciais (`esquerdo`, `body-right` e `body-dialog` ativos), o código gerado é:
 
 ```ts
 // app.config.ts of the demo (global options are set at startup)
@@ -40,6 +40,7 @@ provideSplitWindows({
 // body containers (sides not given are disabled)
 registry.useBodyContainers({
   right: true,
+  dialog: true,
 });
 
 // containers of the page
@@ -97,35 +98,53 @@ registry.useBodyContainers({
       },
     },
   },
+  dialog: true,
 });
 ```
 
+## Diálogo com posição editável
+
+1. Selecione `dialogo-demo` no campo **mode** do container `esquerdo`. Deixe **maxTabs** em branco para herdar o limite de uma aba do modo, ou informe outro limite.
+2. Selecione **Desativado** em **backdrop** e abra uma aba com o **containerKey** em `esquerdo`.
+3. Desmarque **position.viewport**, selecione `right` em **position.horizontal** e `bottom` em **position.vertical**. O painel muda de posição e a aba continua aberta.
+4. Experimente a margem CSS `1rem 24px`. O código gerado inclui os ajustes escolhidos.
+
+Para testar o pulso, habilite **animation** e **animation.attention**, selecione **Configurar** em **backdrop** e mantenha o bloqueio de clique fora. O clique no fundo deixa o painel aberto e executa o preset `pulse`.
+
+## Configuração de painéis
+
+Habilite `stack.enabled` em um Container e use `stack.max` para limitar o número de Painéis. Para abrir primeiro no Painel novo e só depois tentar reaproveitar os existentes, selecione `openPreference: 'painel'` e deixe `openMode` em `auto`. A opção `tabs.showWhenMultiple` mostra a barra a partir do segundo Content por Painel.
+
+O campo `name` define como o destino aparece no menu de três pontos. O menu transfere o Painel com seus Contents para o Container selecionado.
+
 ## Campos
 
-| Grupo      | Campo                                                      | Opção                                                               |
-| ---------- | ---------------------------------------------------------- | ------------------------------------------------------------------- |
-| Containers | Ativo                                                      | `useBodyContainers({ <lado>: ... })` ou `registerContainer(key, …)` |
-| Containers | Padrão                                                     | `setDefaultContainer(key)`, ou automático                           |
-| Opções     | label                                                      | `label`                                                             |
-| Opções     | mode                                                       | `inline` (só página), `push`, `overlay`, `drawer` (modo global)     |
-| Opções     | side                                                       | `side` (só página; no body vem da chave)                            |
-| Opções     | size                                                       | `size`                                                              |
-| Opções     | maxTabs, onFull, onReject                                  | `maxTabs`, `onFull`, `onReject` (estratégias pré-definidas)         |
-| Opções     | closeWhenEmpty                                             | `closeWhenEmpty` (padrão `true` no body, `false` na página)         |
-| Opções     | animation, animation.engine                                | `animation: true` ou `{ engine, ... }`                              |
-| Opções     | animation.show / animation.hide: preset, duration, delay   | `show`/`hide` (iguais nas duas fases: no topo de `animation`)       |
-| Opções     | easing (por fase)                                          | `SPLIT_EASINGS.*`, `spring()`, `cubicBezier([...])`                 |
-| Opções     | origin, distance (slide), scale (scale)                    | `origin`, `distance`, `scale`                                       |
-| Opções     | panelClass                                                 | `panelClass` (ex.: `demo-drawer`)                                   |
-| Opções     | backdrop                                                   | `backdrop` (só body)                                                |
-| Opções     | expand, expand.maxWidth, expand.margin, expand.align       | `expand: false` ou `{ maxWidth, margin, align }`                    |
-| Opções     | closedDropZone.width / height                              | `closedDropZone`                                                    |
-| Abertura   | containerKey                                               | `containerKey` (vazio: o padrão)                                    |
-| Abertura   | title, groupKey                                            | `title`, `groupKey`                                                 |
-| Abertura   | inputs.text                                                | `inputs: { text }` do `NoteTabComponent`                            |
-| Abertura   | activate, closable                                         | `activate`, `closable`                                              |
-| Abertura   | canClose com confirm() / canMove só no container de origem | `canClose`, `canMove`                                               |
-| Ações      | open(), Abrir 3, dismissAll(), Restaurar padrões           | `manager.open()`, `manager.dismissAll()`                            |
+| Grupo      | Campo                                                               | Opção                                                                        |
+| ---------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Containers | Ativo                                                               | `useBodyContainers({ <lado>: ... })` ou `registerContainer(key, …)`          |
+| Containers | Padrão                                                              | `setDefaultContainer(key)`, ou automático                                    |
+| Opções     | label                                                               | `label`                                                                      |
+| Opções     | mode                                                                | `inline` (só página), `push`, `overlay`, `dialog`, `drawer` e `dialogo-demo` |
+| Dialog     | position.viewport, horizontal, vertical                             | `position.viewport` (marcado para a viewport) e os dois eixos de alinhamento |
+| Dialog     | position.margin, position.height                                    | Margem CSS e altura                                                          |
+| Opções     | side                                                                | `side` (só página; no body vem da chave)                                     |
+| Opções     | size                                                                | `size`                                                                       |
+| Opções     | maxTabs, onFull, onReject                                           | `maxTabs`, `onFull`, `onReject` (estratégias pré-definidas)                  |
+| Opções     | closeWhenEmpty                                                      | `closeWhenEmpty` (padrão `true` no body e em `dialog`)                       |
+| Opções     | animation, animation.engine                                         | `animation: true` ou `{ engine, ... }`                                       |
+| Opções     | animation.show / animation.hide: preset, duration, delay            | `show`/`hide` (iguais nas duas fases: no topo de `animation`)                |
+| Opções     | easing (por fase)                                                   | `SPLIT_EASINGS.*`, `spring()`, `cubicBezier([...])`                          |
+| Opções     | origin, distance (slide), scale (scale)                             | `origin`, `distance`, `scale`                                                |
+| Opções     | panelClass                                                          | `panelClass` (ex.: `demo-drawer`)                                            |
+| Opções     | backdrop, visible, viewport, blockOutsideClick, closeOnOutsideClick | `backdrop` (todos os modos)                                                  |
+| Opções     | expand, expand.maxWidth, expand.margin, expand.align                | `expand: false` ou `{ maxWidth, margin, align }`                             |
+| Opções     | closedDropZone.width / height                                       | `closedDropZone`                                                             |
+| Abertura   | containerKey                                                        | `containerKey` (vazio: o padrão)                                             |
+| Abertura   | title, groupKey                                                     | `title`, `groupKey`                                                          |
+| Abertura   | inputs.text                                                         | `inputs: { text }` do `NoteTabComponent`                                     |
+| Abertura   | activate, closable                                                  | `activate`, `closable`                                                       |
+| Abertura   | canClose com confirm() / canMove só no container de origem          | `canClose`, `canMove`                                                        |
+| Ações      | open(), Abrir 3, dismissAll(), Restaurar padrões                    | `manager.open()`, `manager.dismissAll()`                                     |
 
 ## Regras
 
@@ -133,8 +152,8 @@ registry.useBodyContainers({
 - `mode: 'inline'` fica desabilitado nos containers do body, que não aceitam esse layout.
 - Desativar o container padrão faz o padrão voltar ao automático.
 - O campo `preset` traz os prontos e o `pop`, preset próprio registrado com `addPreset` nos dois motores do app.
-- Cada fase tem o seu bloco (`animation.show` e `animation.hide`). `origin` e `distance` aparecem para `slide` (e para o preset do layout); `scale` e `origin`, para `scale`. Pontos inválidos em `cubicBezier([...])` mostram o `SplitInvalidOptionError` de `animation.<fase>.easing`.
-- `expand.maxWidth` aceita só dígitos (vira número em px) ou texto em `px`, `vw`, `vh` ou `%`. Outro valor mostra o `SplitInvalidOptionError`, e o container fica sem registro até a correção.
+- Cada fase tem o seu bloco (`animation.show`, `animation.hide` e `animation.attention`). `origin` e `distance` aparecem para `slide` (e para o preset do layout); `scale` e `origin`, para `scale`. Pontos inválidos em `cubicBezier([...])` mostram o `SplitInvalidOptionError` de `animation.<fase>.easing`.
+- `expand.maxWidth` aceita só dígitos (vira número em px) ou texto em `px`, `vw`, `vh` ou `%`. Outro valor mostra o `SplitInvalidOptionError`. Se o container já estiver registrado, ele mantém a configuração anterior.
 - Com `maxTabs` e `onReject: 'throw'`, abrir além do limite mostra o `SplitContainerFullError`. Com `'cancel'`, a tela avisa que a aba foi cancelada (`ref.rejected`).
 - As funções `onFull`/`onReject` customizadas não estão no playground; veja o guia [Limite de abas](limite-de-abas.md).
 - Sair da tela desregistra os containers da página e volta os do body à configuração do app (`body-right` como padrão).

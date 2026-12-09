@@ -1,16 +1,20 @@
 # Containers do body
 
-Os containers do body são até quatro painéis fixos nas bordas da janela, com chaves reservadas: `body-left`, `body-right`, `body-top` e `body-bottom`. Funcionam como o offcanvas do ng-bootstrap: cada um é criado no primeiro `open()` que cair nele, tem a mesma barra de abas dos outros containers e fecha quando fica vazio (`closeWhenEmpty` é `true` por padrão no body).
+Os Containers do body têm cinco chaves reservadas (`body-left`, `body-right`, `body-top`, `body-bottom` e `body-dialog`). Nas quatro laterais, o modo padrão abre um Painel com abas sobre a página. Em `body-dialog`, cada Content abre no próprio Painel por padrão. Os Painéis são montados na primeira abertura e fecham quando ficam vazios (`closeWhenEmpty: true`).
 
-Nenhum lado vem habilitado. `useBodyContainers()` sem argumentos equivale a `{ right: true, default: 'right' }`. Com um objeto, habilita só os lados informados: `true` usa apenas os `defaults`, e um objeto sobrescreve qualquer opção para aquele lado. As opções aceitas são as de container (exceto `closedDropZoneAnchor`) mais `size` (largura em left/right, altura em top/bottom; padrão `'420px'`) e `backdrop`. `mode: 'push'` faz o painel empurrar a página em vez de abrir por cima (`overlay`, o padrão); veja [Modos e animação](modos-e-animacao.md).
+Nenhum lado vem habilitado. `useBodyContainers()` sem argumentos equivale a `{ right: true, dialog: true, default: 'right' }`. Com um objeto, habilita só os lados informados: `true` usa apenas os `defaults`, e um objeto sobrescreve qualquer opção para aquele lado. As opções aceitas são as de container, com o lado vindo da chave. `size` define a largura nas laterais e a altura no topo e rodapé (padrão `'420px'`). `mode: 'push'` faz o painel empurrar a página em vez de abrir por cima (`overlay`, o padrão); veja [Modos e animação](modos-e-animacao.md).
 
-Também dá para ligar direto no provide, sem `provideAppInitializer`: `provideSplitWindows({ bodyContainers: true })` equivale a `useBodyContainers()`, e um objeto é repassado como está. Os padrões de `containerDefaults.body` (modo, animação, `maxTabs`...) valem para os lados ligados das duas formas.
+Também dá para ligar direto no provide, sem `provideAppInitializer`: `provideSplitWindows({ bodyContainers: true })` equivale a `useBodyContainers()`, e um objeto é repassado como está. Os padrões de `containerDefaults.body` valem nas duas formas. O modo pode sobrescrevê-los. `useBodyContainers().defaults` e as opções do lado têm prioridade sobre o modo.
+
+`body-dialog` usa um diálogo na viewport por padrão e aparece entre os destinos do menu do Painel.
+
+Com `mode: 'dialog'`, a chave continua identificando o container, e `position.horizontal` e `position.vertical` definem a posição. Nesse layout, `size` define a largura e `backdrop` controla o fundo e a interação fora do painel. Veja [Dialog](modos-e-animacao.md#dialog).
 
 ## Exemplo
 
 ```ts
 provideSplitWindows({
-  bodyContainers: true, // only body-right, as the default
+  bodyContainers: true, // body-right as the default, plus body-dialog
   containerDefaults: { body: { mode: 'push', animation: true } },
 });
 ```
@@ -58,7 +62,7 @@ manager.open(NoteTabComponent, { containerKey: 'body-left', title: 'Aba left' })
 - O padrão só muda se `default` for informado. `default` apontando para um lado não habilitado lança `SplitContainerNotFoundError`.
 - Desabilitar o lado que é o padrão faz o padrão voltar a ser automático: o primeiro container que restou.
 - `mode: 'push'` soma `size` ao padding de `pushTarget` (padrão `document.body`) enquanto o container está aberto e define `--split-body-offset-<lado>` no `<html>`.
-- `backdrop: true` bloqueia a página atrás do container enquanto ele está aberto. Clicar no backdrop **não** fecha abas.
+- `backdrop: true` bloqueia a página atrás do container enquanto ele está aberto. Use `backdrop: { closeOnOutsideClick: true }` para fechar ao clicar fora. Veja [Backdrop](modos-e-animacao.md#backdrop).
 - `open()` com `containerKey` de um lado não habilitado lança `SplitContainerNotFoundError` com a mensagem "O container 'body-left' não está habilitado. Habilite-o com useBodyContainers()."
 - `registerContainer('body-…')` e `unregisterContainer('body-…')` lançam `SplitReservedContainerKeyError`; os lados só são controlados por `useBodyContainers`.
 - Durante um arraste, um container do body fechado aparece como painel flutuante na sua borda da janela.

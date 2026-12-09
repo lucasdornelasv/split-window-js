@@ -1,10 +1,25 @@
 import type { SplitWindowRef } from '../controller/split-window-ref.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
-import type { ContainerState, SplitCapacityContext } from '../model/types.js';
+import type {
+  ContainerState,
+  SplitCapacityContext,
+  SplitPanelCapacityContext,
+  SplitStackOptions,
+  SplitTabsOptions,
+} from '../model/types.js';
+
+type TabCapacity = ContainerState<unknown> & { tabOptions?: SplitTabsOptions };
+
+function tabOptions(container: TabCapacity): SplitTabsOptions {
+  const { maxTabs, onFull, onReject, tabs } = container.options;
+  return container.tabOptions ?? { max: maxTabs, onFull, onReject, ...tabs };
+}
 
 /** Whether the container is full for the arriving tab. */
-export function isFull(container: ContainerState<any>, ctx: SplitCapacityContext): boolean {
-  const max = container.options.maxTabs;
+export function isFull(container: TabCapacity, ctx: SplitCapacityContext): boolean {
+  const options = tabOptions(container);
+  if (options.enabled === false && ctx.tabs.length > 0) return true;
+  const max = options.max;
   if (max === undefined) return false;
   if (typeof max === 'function') return max(ctx) === true;
   return ctx.tabs.length >= max;
@@ -33,10 +48,12 @@ function oldestBy(
  * also skip the active tab and tabs with `closable: false`, and only reject on moves.
  */
 export function pickReplacement(
-  container: ContainerState<any>,
+  container: TabCapacity,
   ctx: SplitCapacityContext,
 ): SplitWindowRef | null {
-  const onFull = container.options.onFull ?? 'reject';
+  const options = tabOptions(container);
+  if (options.enabled === false && ctx.tabs.length > 0) return null;
+  const onFull = options.onFull ?? 'reject';
   if (typeof onFull === 'function') {
     const decision = onFull(ctx);
     if (!decision || decision.action !== 'replace') return null;
@@ -67,11 +84,33 @@ export type SplitRejectResolution =
 
 /** Applies `onReject`. A redirect to `null` means there is no default container. */
 export function resolveReject(
-  container: ContainerState<any>,
+  container: TabCapacity,
   ctx: SplitCapacityContext,
   defaultKey: string | null,
 ): SplitRejectResolution {
-  const onReject = container.options.onReject ?? 'throw';
+  return rejectWith(tabOptions(container).onReject, ctx, defaultKey);
+}
+
+/** Applies the rejection policy for a request to create a panel. */
+export function resolvePanelReject(
+  options: SplitStackOptions,
+  ctx: SplitPanelCapacityContext,
+  defaultKey: string | null,
+): SplitRejectResolution {
+  return rejectWith(options.onReject, ctx, defaultKey);
+}
+
+function rejectWith<Context>(
+  policy:
+    | 'throw'
+    | 'cancel'
+    | 'redirect-default'
+    | ((ctx: Context) => import('../model/types.js').SplitRejectDecision)
+    | undefined,
+  ctx: Context,
+  defaultKey: string | null,
+): SplitRejectResolution {
+  const onReject = policy ?? 'throw';
   if (typeof onReject === 'function') {
     const decision = onReject(ctx);
     switch (decision?.action) {

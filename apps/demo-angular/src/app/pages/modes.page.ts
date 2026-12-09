@@ -120,16 +120,45 @@ class CompactPushMode extends PushSplitContainerMode {
 { mode: { extends: 'drawer', side: 'left', hostClass: 'demo-left' } }
 { mode: (ctx) => (window.innerWidth < 800 ? 'overlay' : 'push') }`;
 
+const DIALOG_CODE = `import { provideSplitWindows, type SplitContainerOptions } from '@split-window/angular';
+
+provideSplitWindows({
+  modes: {
+    'dialogo-demo': {
+      extends: 'dialog',
+      maxTabs: 1,
+      tabs: { enabled: true },
+      stack: { enabled: false },
+      onReject: 'cancel',
+      size: '24rem',
+      animation: { show: 'scale', hide: 'fade', attention: 'pulse' },
+    },
+  },
+});
+
+const dialogViewport: SplitContainerOptions = { mode: 'dialogo-demo' };
+const dialogParent: SplitContainerOptions = {
+  mode: 'dialogo-demo',
+  maxTabs: 2,
+  backdrop: { viewport: false, blockOutsideClick: false },
+  position: {
+    viewport: false,
+    horizontal: 'right',
+    vertical: 'bottom',
+    margin: { right: 16, bottom: '1rem' },
+  },
+};`;
+
 @Component({
   imports: [DemoExampleComponent, SplitContainerDirective],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1>Modos e animação</h1>
     <p>
-      Qualquer container pode ficar <code>inline</code> (padrão dos custom),
-      <code>push</code> (empurra o conteúdo) ou <code>overlay</code> (flutua sobre ele, padrão do
-      body). Com <code>closeWhenEmpty</code> e animação, a última aba continua na tela enquanto o
-      container sai e só é destruída no fim.
+      Containers da página usam <code>inline</code> por padrão. Os do body usam
+      <code>overlay</code>. Ambos também aceitam <code>push</code> e <code>dialog</code>. Com
+      <code>closeWhenEmpty</code> e animação, a última aba continua na tela enquanto o container sai
+      e só é destruída no fim.
     </p>
 
     <demo-example name="modes-layouts" heading="push e overlay" [code]="layoutsCode">
@@ -166,6 +195,62 @@ class CompactPushMode extends PushSplitContainerMode {
           [splitContainerOptions]="overlay"
         ></div>
       </div>
+    </demo-example>
+
+    <demo-example name="modes-dialog" heading="Diálogo e padrões por modo" [code]="dialogCode">
+      <div class="demo-actions">
+        <button
+          type="button"
+          class="demo-button"
+          data-action="dialog-viewport"
+          (click)="openPair('dialog-viewport')"
+        >
+          Abrir duas abas no diálogo central
+        </button>
+        <button
+          type="button"
+          class="demo-button"
+          data-action="dialog-parent"
+          (click)="openPair('dialog-parent')"
+        >
+          Abrir duas abas no diálogo ancorado
+        </button>
+      </div>
+      <p>
+        O primeiro diálogo recusa a segunda aba. O segundo sobrescreve
+        <code>maxTabs</code> e mantém duas abas.
+      </p>
+      <div splitContainer="dialog-viewport" [splitContainerOptions]="dialogViewport"></div>
+      <div class="modes-row modes-dialog-area" data-dialog-area>
+        <div class="modes-content">Área de referência do diálogo ancorado</div>
+        <div splitContainer="dialog-parent" [splitContainerOptions]="dialogParent"></div>
+      </div>
+    </demo-example>
+
+    <demo-example name="modes-stack" heading="Painéis empilhados" [code]="stackCode">
+      <div class="demo-actions">
+        <button
+          type="button"
+          class="demo-button"
+          data-action="open-stack-inline"
+          (click)="open('pilha-inline')"
+        >
+          Abrir em Resultados
+        </button>
+        <button
+          type="button"
+          class="demo-button"
+          data-action="open-stack-dialog"
+          (click)="open('body-dialog')"
+        >
+          Abrir diálogo
+        </button>
+      </div>
+      <div
+        data-host="pilha-inline"
+        splitContainer="pilha-inline"
+        [splitContainerOptions]="inlineStack"
+      ></div>
     </demo-example>
 
     <demo-example name="modes-engines" heading="Motores de animação" [code]="enginesCode">
@@ -232,6 +317,9 @@ class CompactPushMode extends PushSplitContainerMode {
       border-radius: 6px;
       overflow: hidden;
     }
+    .modes-dialog-area {
+      min-height: 300px;
+    }
     .modes-content {
       flex: 1 1 auto;
       min-width: 0;
@@ -244,9 +332,39 @@ export default class ModesPage implements OnDestroy {
   private readonly manager = inject(SplitWindowManager);
   private readonly registry = inject(SplitContainerRegistry);
   private bodyChanged = false;
+  readonly inlineStack: SplitContainerOptions = {
+    name: 'Resultados',
+    stack: { enabled: true, max: 2 },
+    tabs: { showWhenMultiple: true, max: 3 },
+    openPreference: 'painel',
+    closeWhenEmpty: true,
+  };
+  readonly stackCode = `registry.registerContainer('pilha-inline', host, {
+  name: 'Resultados',
+  stack: { enabled: true, max: 2 },
+  tabs: { showWhenMultiple: true, max: 3 },
+  openPreference: 'painel',
+  closeWhenEmpty: true,
+});
+
+manager.open(NoteTabComponent, { containerKey: 'pilha-inline', openMode: 'auto' });
+manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
   readonly layoutsCode = LAYOUTS_CODE;
   readonly enginesCode = ENGINES_CODE;
   readonly modesCode = MODES_CODE;
+  readonly dialogCode = DIALOG_CODE;
+  readonly dialogViewport: SplitContainerOptions = { mode: 'dialogo-demo' };
+  readonly dialogParent: SplitContainerOptions = {
+    mode: 'dialogo-demo',
+    maxTabs: 2,
+    backdrop: { viewport: false, blockOutsideClick: false },
+    position: {
+      viewport: false,
+      horizontal: 'right',
+      vertical: 'bottom',
+      margin: { right: 16, bottom: '1rem' },
+    },
+  };
   readonly log = signal<string[]>([]);
 
   readonly push: SplitContainerOptions = {
@@ -319,17 +437,35 @@ export default class ModesPage implements OnDestroy {
 
   private readonly subscription = this.manager.containerTransitions.subscribe((e) => {
     if (e.state === 'running' && e.progress === undefined) return;
-    this.log.update((l) => [...l.slice(-11), `${e.key}: ${e.phase} ${e.state}`]);
+    this.appendLog(`${e.key}: ${e.phase} ${e.state}`);
   });
+
+  constructor() {
+    this.subscription.add(
+      this.manager.backdropClick.subscribe(({ key }) => {
+        this.appendLog(`${key}: backdropClick`);
+      }),
+    );
+  }
+
+  private appendLog(message: string): void {
+    this.log.update((events) => [...events.slice(-11), message]);
+  }
 
   open(key: string): void {
     const count = this.manager.getTabs(key).length + 1;
     this.manager.open(NoteTabComponent, { containerKey: key, title: `Aba ${count}` });
   }
 
+  openPair(key: string): void {
+    this.open(key);
+    this.open(key);
+  }
+
   bodyPush(): void {
     this.registry.useBodyContainers({
       right: { mode: 'push', size: '360px', animation: true },
+      dialog: true,
       default: 'right',
     });
     this.bodyChanged = true;

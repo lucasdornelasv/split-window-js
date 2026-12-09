@@ -1,6 +1,6 @@
 # Containers
 
-Um container é uma área registrada por chave, ligada a uma div da aplicação em qualquer posição da página. Cada container tem o seu próprio stack de abas e a sua barra. Ele pode ser registrado pelo template, com a diretiva `splitContainer`, ou por código, com `registry.registerContainer(key, host, options)`. O registry só guarda a definição: o shell visual é criado na primeira vez que uma aba é aberta ou movida para o container.
+Um Container é uma área registrada por chave, ligada a uma `div` da aplicação. Ele pode ser registrado pelo template, com a diretiva `splitContainer`, ou por código, com `registry.registerContainer(key, host, options)`. Ao abrir ou mover um Content para o Container, a biblioteca monta um Painel se precisar. Cada Painel tem a própria barra de controles.
 
 O container de cada `open()` é resolvido em cascata, `options.containerKey ?? padrão`. O padrão é definido por `setDefaultContainer(key)`, pelo input `splitContainerDefault` da diretiva ou pelo `default` de `useBodyContainers`. Sem nenhum desses, o padrão é automático: o **primeiro container configurado**, na ordem de registro. Uma chave informada que não existe lança `SplitContainerNotFoundError`, em vez de cair no padrão em silêncio.
 
@@ -9,12 +9,12 @@ O container de cada `open()` é resolvido em cascata, `options.containerKey ?? p
 ```html
 <!-- by directive, anywhere in the page -->
 <div splitContainer="esquerdo"></div>
-<div splitContainer="direito" [splitContainerOptions]="{ label: 'Painel direito' }"></div>
+<div splitContainer="direito" [splitContainerOptions]="{ name: 'Direito' }"></div>
 ```
 
 ```ts
 // by code
-registry.registerContainer('programatico', hostElement, { maxTabs: 4 });
+registry.registerContainer('programatico', hostElement, { tabs: { max: 4 } });
 
 // open in a container, or in the default one
 manager.open(NoteTabComponent, { containerKey: 'esquerdo', title: 'Esquerdo' });
@@ -26,7 +26,7 @@ No demo, o container programático é registrado no `ngAfterViewInit` (quando o 
 
 ```ts
 ngAfterViewInit(): void {
-  this.registry.registerContainer('programatico', this.host().nativeElement, { maxTabs: 4 });
+  this.registry.registerContainer('programatico', this.host().nativeElement, { tabs: { max: 4 } });
 }
 
 ngOnDestroy(): void {
@@ -36,17 +36,54 @@ ngOnDestroy(): void {
 
 ## Regras
 
+- Para trocar as opções sem desregistrar o container, use `registry.updateContainerOptions(key, options)` ou atualize o input `splitContainerOptions`. A nova configuração substitui as opções locais e as abas abertas são preservadas.
+
 - A diretiva registra no `ngOnInit` e desregistra no destroy. Um `open()` no `ngOnInit` de um componente posterior já encontra o container.
 - Desregistrar fecha as abas com `dismiss('container-removed')`, sem passar pelo `canClose`. Um container dentro de um `@if` ou de uma rota perde as abas quando o host sai da tela.
 - Trocar a chave da diretiva desregistra a antiga e registra a nova. `[splitContainerDefault]="true"` define o padrão; `false` remove o padrão se ele for esse container.
 - Registrar uma chave já registrada lança `SplitDuplicateContainerError` (desregistre antes para trocar o host). Chaves `body-*` são reservadas (`SplitReservedContainerKeyError`).
 - Desregistrar o container padrão faz o padrão voltar a ser o primeiro container que restou.
 - `setDefaultContainer(null)` remove a escolha explícita e volta ao padrão automático. `getDefaultContainer()` devolve o padrão em vigor (explícito ou automático) e `null` só enquanto nenhum container está configurado; `hasExplicitDefaultContainer()` diz se ele foi escolhido.
-- `provideSplitWindows({ containerDefaults })` pré-configura os containers: `maxTabs`, `onFull`, `onReject`, `closeWhenEmpty`, `closedDropZone` e `expand` (e `backdrop` nos do body) entram nas opções de cada container ao registrar, abaixo das opções dele. Valem para todos, e `containerDefaults.custom`/`containerDefaults.body` valem só para um tipo. As opções de exibição (modo, animação, classes) seguem a precedência do [guia de modos](modos-e-animacao.md).
-- `label` é o nome exibido na zona de soltura (padrão: a chave). `closeWhenEmpty` é `false` por padrão nos containers da aplicação: sem abas, a barra fica vazia com o texto `labels.emptyContainer`.
+- `provideSplitWindows({ containerDefaults })` define padrões compartilhados, como `tabs`, `stack`, `openPreference`, `closeWhenEmpty`, `closedDropZone`, `expand` e `backdrop`. `containerDefaults.custom` e `containerDefaults.body` aplicam padrões por tipo. As configurações do modo ficam acima desses padrões e as opções do Container têm prioridade final. As opções de exibição seguem a precedência do [guia de modos](modos-e-animacao.md).
+- `name` identifica o Container no menu de movimentação. `label` identifica a zona de soltura e fornece o nome acessível do diálogo. Ambos usam a chave como padrão. `closeWhenEmpty` é `false` por padrão nos Containers da aplicação com os layouts `inline`, `push` e `overlay`. Um Painel vazio nesses Containers exibe o texto `labels.emptyContainer`.
 - Consultas: `hasContainer(key)`, `getContainerKeys()`, `isContainerOpen(key)`.
 
 ## Links
 
 - Tela de demonstração: [`#/containers`](http://localhost:4200/#/containers)
 - Fonte: [apps/demo-angular/src/app/pages/containers.page.ts](../../apps/demo-angular/src/app/pages/containers.page.ts)
+
+## Containers, painéis e conteúdos
+
+O Container é o registro identificado por `containerKey`. A diretiva `splitContainer` liga o registro à sua `div`. Cada Painel tem uma `panelKey` própria, um backdrop, um ciclo de animação e um ou mais Contents. Com abas habilitadas, cada Content aparece como uma aba.
+
+```ts
+registry.registerContainer('pilha-inline', host, {
+  name: 'Resultados',
+  stack: { enabled: true, max: 2 },
+  tabs: { showWhenMultiple: true, max: 3 },
+  openPreference: 'painel',
+  closeWhenEmpty: true,
+});
+
+const ref = manager.open(NoteTabComponent, {
+  containerKey: 'pilha-inline',
+  openMode: 'auto',
+});
+
+manager.open(NoteTabComponent, { panelKey: ref.panelKey!, openMode: 'tab' });
+```
+
+O exemplo de painéis empilhados na tela `#/modos` usa o mesmo registro. Com `stack.enabled: false`, o Container admite um Painel por vez. Com `tabs.enabled: false`, o Painel admite um Content. Por padrão, `dialog` habilita `stack` e desabilita `tabs`. Os outros modos habilitam `tabs` e desabilitam `stack`. `showWhenMultiple` exibe as abas a partir do segundo Content, mantendo os controles do Painel visíveis.
+
+Tanto `stack.max` quanto `tabs.max` aceitam um número ou uma função que retorna `true` quando se atingiu o limite. `canOpen` pode recusar mesmo com uma vaga livre. As verificações são síncronas. `tabs.onFull` e `tabs.onReject` seguem as políticas de abas. Para `stack.onFull`, o comportamento disponível é rejeitar a criação. `stack.onReject` decide entre erro, cancelamento ou redirecionamento. Os aliases `maxTabs`, `onFull` e `onReject` antigos continuam disponíveis.
+
+| `openMode` | Destino                                                             |
+| ---------- | ------------------------------------------------------------------- |
+| `'auto'`   | Tenta `openPreference` (`'tab'` por padrão) e depois a outra opção. |
+| `'tab'`    | Primeiro Painel aberto que aceite o Content, na ordem de abertura.  |
+| `'painel'` | Um novo Painel, dentro dos limites do Container.                    |
+
+Passe `panelKey` para endereçar diretamente um Painel. `ref.moveTo(panelKey)` transfere um Content preservando sua instância. O menu de três pontos transfere o Painel inteiro. Ele lista os outros Containers pelo `name` ou pela chave. O novo Container fornece o modo, o backdrop e a configuração de animação, enquanto o Painel mantém sua chave e suas abas.
+
+Se movimentar um Content abrir o Painel de destino ou fechar o de origem, o Painel correspondente executa `show` ou `hide`. Um Painel que permanece aberto muda de posição imediatamente. Os eventos de transição identificam o Painel e o Container.

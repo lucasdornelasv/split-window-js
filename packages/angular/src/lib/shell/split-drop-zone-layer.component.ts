@@ -14,6 +14,7 @@ export interface SplitFloatingZone {
   key: string;
   label: string;
   rect: SplitRect;
+  registration?: boolean;
 }
 
 /**
@@ -33,8 +34,8 @@ export interface SplitFloatingZone {
         cdkDropList
         cdkDropListSortingDisabled
         [id]="id(zone.key)"
-        [cdkDropListData]="data(zone.key)"
-        [cdkDropListEnterPredicate]="predicate(zone.key)"
+        [cdkDropListData]="data(zone)"
+        [cdkDropListEnterPredicate]="predicate(zone)"
         (cdkDropListDropped)="onDrop($event)"
         [attr.data-container-key]="zone.key"
         [style.left.px]="zone.rect.x"
@@ -59,22 +60,34 @@ export class SplitDropZoneLayerComponent {
     return floatListId(key);
   }
 
-  data(key: string): SplitDropListData {
+  data(zone: SplitFloatingZone): SplitDropListData {
+    const key = this.cacheKey(zone);
     let data = this.dataCache.get(key);
     if (!data) {
-      data = { key, kind: 'float' };
+      data = { key: zone.key, kind: 'float', registration: zone.registration };
       this.dataCache.set(key, data);
     }
     return data;
   }
 
-  predicate(key: string): (drag: CdkDrag<SplitWindowRef>) => boolean {
+  predicate(zone: SplitFloatingZone): (drag: CdkDrag<SplitWindowRef>) => boolean {
+    const key = this.cacheKey(zone);
     let fn = this.predicates.get(key);
     if (!fn) {
-      fn = (drag) => this.controller.canDrop(drag.data, key);
+      fn = (drag) => {
+        const record =
+          zone.registration && this.controller.registry.hasContainer(zone.key)
+            ? this.controller.registry.assertExists(zone.key)
+            : undefined;
+        return this.controller.canDrop(drag.data, zone.key, undefined, 'drag', record);
+      };
       this.predicates.set(key, fn);
     }
     return fn;
+  }
+
+  private cacheKey(zone: SplitFloatingZone): string {
+    return `${zone.registration ? 'container' : 'panel'}:${zone.key}`;
   }
 
   onDrop(event: CdkDragDrop<SplitDropListData, SplitDropListData, SplitWindowRef>): void {

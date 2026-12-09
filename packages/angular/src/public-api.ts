@@ -56,11 +56,13 @@ export {
   PushSplitContainerMode,
   OverlaySplitContainerMode,
   DefinedSplitContainerMode,
+  DialogSplitContainerMode,
   offsetRect,
   axisOf,
 } from './lib/modes/container-mode';
 export type {
   SplitClassInput,
+  SplitContainerPosition,
   SplitModeSettings,
   SplitModeContext,
   SplitModeResolveContext,
@@ -113,7 +115,16 @@ export {
 export type {
   SplitAnimationFrame,
   SplitAnimationOrigin,
+  SplitAnimationPhase,
   SplitAnimationPhaseInput,
+  SplitOpenMode,
+  SplitTabsOptions,
+  SplitStackOptions,
+  SplitPanelCapacityContext,
+  SplitPanelMovedEvent,
+  SplitBodyPlacement,
+  SplitBackdropInput,
+  SplitBackdropOptions,
   SplitAnimationPhaseOptions,
   SplitAnimationPhases,
   SplitAnimationPreset,
@@ -175,3 +186,5 @@ export type {
   SplitWindowConfigInput,
   SplitWindowLabels,
 } from '@split-window/core';
+
+export type { SplitBackdropClickEvent } from './lib/engine/angular-split-engine';

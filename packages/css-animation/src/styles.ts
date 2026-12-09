@@ -31,6 +31,15 @@ export const SPLIT_CSS_ANIMATION_STYLES = `
 [data-split-animation='slide']:is(.split-enter-from, .split-hiding) { transform: var(--split-slide); }
 [data-split-animation='scale']:is(.split-enter-from, .split-hiding) { transform: scale(var(--split-scale)); }
 [data-split-animation='fade']:is(.split-enter-from, .split-hiding) { opacity: 0; }
+[data-split-animation='pulse']:is(.split-attention, .split-showing, .split-hiding) {
+  animation: split-container-pulse var(--split-animation-duration)
+    var(--split-animation-easing) var(--split-animation-delay);
+  transform-origin: var(--split-transform-origin, center);
+}
+@keyframes split-container-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
 `;
 
 /** `id` of the injected `<style>`. */

@@ -19,8 +19,8 @@ new CssSplitAnimationEngine().addPreset('pop', {
 { animation: { engine: 'css', preset: 'pop', duration: 300 } }
 ```
 
-- Presets `slide`, `fade`, `scale` e `collapse`, injetados uma vez por documento como a primeira folha de estilo do `<head>`. Cada fase usa o seu preset (`animation.show`/`animation.hide`), marcado no shell como `data-split-animation`.
-- Presets próprios (`addPreset(nome, preset)` ou `presets` no construtor): `styles` (CSS do preset, injetado uma vez por documento logo depois dos estilos do motor, no primeiro uso), `variables` (variáveis CSS no shell, fixas ou `(ctx) => ({...})`), `backdrop` (preset do backdrop, padrão `fade`) e `sizes` (anima o host e o padding da página, como `slide`). Os nomes dos prontos são reservados.
+- Presets `slide`, `fade`, `scale`, `collapse` e `pulse`, injetados uma vez por documento como a primeira folha de estilo do `<head>`. Cada fase usa o seu preset (`animation.show`, `animation.hide` e `animation.attention`), marcado no shell como `data-split-animation`.
+- Presets próprios (`addPreset(nome, preset)` ou `presets` no construtor): `styles` (CSS do preset, injetado uma vez por documento logo depois dos estilos do motor, no primeiro uso), `variables` (variáveis CSS no shell, fixas ou `(ctx) => ({...})`) e `sizes` (anima o host e o padding da página, como `slide`). Os nomes dos prontos são reservados.
 - `slide` usa `origin` e `distance` (`--split-slide`); `scale` usa `scale` e `origin` (`--split-scale`, `--split-transform-origin`).
 - `collapse` é uma cortina: o painel fica parado no lugar final e é revelado a partir da borda do lado do conteúdo, com uma transição inline no shell (`clip-path`, ou `transform` no push custom, em que o host corta o painel), no mesmo ritmo do tamanho do host ou do padding da página (`collapseReveal`).
 - Com `fade` e `scale`, os tamanhos do layout (host em `push`, padding da página) não são animados: mudam no início da abertura e no fim do fechamento (`animatesSizes(ctx)`, sobrescrevível).
@@ -32,3 +32,5 @@ new CssSplitAnimationEngine().addPreset('pop', {
 Passa por todos os cenários do contrato dos motores (`splitAnimationEngineScenarios`, em `@split-window/core/testing`), os mesmos do outro motor pronto.
 
 Veja o guia [Modos e animação](../../docs/guides/modos-e-animacao.md).
+
+O backdrop visível recebe fade com a duração e o delay de entrada ou saída do painel. Em CSS, presets de atenção próprios podem usar a classe `split-attention`.

@@ -6,6 +6,8 @@ import type { SplitCloseGuard, SplitWindowRef } from '@split-window/core';
  * follow its current container, which can change after creation.
  */
 export class SplitActiveWindow<T = unknown> {
+  private readonly _panelKey = signal<string | null>(null);
+  readonly panelKey = this._panelKey.asReadonly();
   private readonly _containerKey = signal<string | null>(null);
   private readonly _title = signal('');
   private readonly _label = signal('');
@@ -51,6 +53,7 @@ export class SplitActiveWindow<T = unknown> {
   /** @internal */
   sync(): void {
     this._containerKey.set(this.ref.containerKey);
+    this._panelKey.set(this.ref.panelKey);
     this._title.set(this.ref.title);
     this._label.set(this.ref.label);
     this._active.set(this.ref.isActive);

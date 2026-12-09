@@ -23,7 +23,7 @@ import { provideSplitWindows } from '@split-window/angular';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    // só body-right, sem limite de abas, como container padrão
+    // body-right como padrão e body-dialog para diálogos
     provideSplitWindows({ bodyContainers: true }),
   ],
 };
@@ -31,7 +31,7 @@ export const appConfig: ApplicationConfig = {
 
 Para configurar em tempo de execução, injete o `SplitContainerRegistry` (por exemplo num `provideAppInitializer`) e chame `useBodyContainers(...)` ou `registerContainer(...)`. O registry pode ser injetado sozinho na inicialização, sem criar o manager. Ele só guarda configuração: abrir, fechar e tela cheia são do controller (`SplitWindowController`), exposto pelo manager.
 
-Tudo é provider e pode ser trocado por uma subclasse: `provideSplitWindows({ engine: MinhaEngine, controller: MeuController })`. Modos (`inline`, `push`, `overlay`, registrados, por classe ou função), motores de animação (`@split-window/css-animation`, `@split-window/keyframes-animation`) e o fechamento sincronizado da última aba estão em [Modos e animação](../../docs/guides/modos-e-animacao.md).
+Tudo é provider e pode ser trocado por uma subclasse: `provideSplitWindows({ engine: MinhaEngine, controller: MeuController })`. Modos com padrões sobrescrevíveis por container (`inline`, `push`, `overlay`, `dialog`, registrados, por classe ou função), motores de animação (`@split-window/css-animation`, `@split-window/keyframes-animation`) e o fechamento sincronizado da última aba estão em [Modos e animação](../../docs/guides/modos-e-animacao.md).
 
 ## Abrir um componente ou template
 

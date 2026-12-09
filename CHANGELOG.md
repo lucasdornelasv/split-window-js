@@ -2,6 +2,17 @@
 
 Os pacotes `@split-window/core`, `@split-window/css-animation`, `@split-window/keyframes-animation` e `@split-window/angular` saem juntos, com a mesma versão (semver em lockstep).
 
+## 0.7.0 — 2026-12-09
+
+- Um Container pode montar vários Painéis com identidade própria e Contents preservados. `tabs`, `stack`, `openMode` e `openPreference` controlam a admissão e a apresentação.
+- O menu do Painel permite transferi-lo entre Containers, usando `name` ou a chave para identificar os destinos. `useBodyContainers()` habilita `body-dialog` junto de `body-right`, que segue como padrão.
+- Modos podem fornecer padrões como `tabs`, `stack`, `openPreference` e `closeWhenEmpty`. Cada Container pode sobrescrever esses valores. `maxTabs`, `onFull` e `onReject` continuam disponíveis como aliases das opções de abas.
+- Novo modo `dialog`, centralizado na viewport por padrão, com ancoragem no pai via `position.viewport: false`, alinhamento e margens em `position`, e backdrop configurável. O diálogo reutiliza o `label` do container como nome acessível.
+- `backdrop` disponível em todos os modos e containers, com alcance local ou global, aparência, bloqueio e fechamento por clique fora configuráveis. Clique interceptado é emitido em `manager.backdropClick`.
+- `animation.attention` e preset `pulse` nos motores CSS e Keyframes. O backdrop usa fade sincronizado com a entrada e a saída. Os presets dos motores deixam de aceitar animações próprias para o backdrop.
+- `updateContainerOptions()` e mudanças no input `splitContainerOptions` atualizam containers da página preservando as abas abertas.
+- A tela **Modos e animação** e o playground demonstram o diálogo e a sobrescrita de padrões.
+
 ## 0.6.0 — 2026-11-22
 
 ### Mudanças que quebram compatibilidade

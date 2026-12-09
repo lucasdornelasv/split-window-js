@@ -7,6 +7,7 @@ Todo container tem um **layout**, que diz como ele ocupa espaço:
 | `inline`  | **Padrão.** O painel preenche o host, como sempre foi.                                                                                                         | Inválido (`SplitInvalidOptionError`).                                                                               |
 | `push`    | O host ocupa espaço no fluxo e fica com tamanho 0 enquanto o container está fechado. Ao abrir, cresce até `size` (ou o tamanho natural) e empurra os vizinhos. | Soma `size` ao padding do `pushTarget` (padrão: `document.body`) e define `--split-body-offset-<lado>` no `<html>`. |
 | `overlay` | O host vira uma âncora sem tamanho, e o painel flutua sobre o conteúdo encostado na borda `side` do host.                                                      | **Padrão.** Painel `fixed` na borda da janela.                                                                      |
+| `dialog`  | Painel flutuante na viewport ou dentro do pai do host.                                                                                                         | Painel flutuante na viewport ou no `body`.                                                                          |
 
 `side` (`left`, `right`, `top`, `bottom`) é a borda em que o painel encosta. No body ele vem da chave (`body-right`…); nos containers custom o padrão é `'right'`. `size` é a largura (left/right) ou a altura (top/bottom).
 
@@ -31,11 +32,73 @@ class CompactPushMode extends PushSplitContainerMode {
 }
 { mode: CompactPushMode }
 
-// 5. função, resolvida ao montar ou reconfigurar o container
+// 5. função, resolvida ao registrar ou reconfigurar o container
 { mode: (ctx) => (ctx.kind === 'body' ? 'push' : 'overlay') }
 ```
 
-Precedência: `containerDefaults` (e `containerDefaults.custom`/`.body`) < modo < opções do container. O `containerDefaults` também aceita opções de comportamento (`maxTabs`, `onFull`, `onReject`, `closeWhenEmpty`, `closedDropZone`, `expand` e, no body, `backdrop`), que pré-configuram cada container ao ser registrado. Classes (`hostClass`, `panelClass`, `backdropClass`) se somam; os demais valores são substituídos.
+As classes de todas as camadas se somam. As propriedades de `position` podem ser sobrescritas individualmente, e a animação segue as regras de composição por fase descritas abaixo.
+
+## Padrões de comportamento por modo
+
+As opções seguem esta ordem de precedência, da menor para a maior: `containerDefaults`, padrões por tipo (`custom` ou `body`), modo, opções do container. Para o body, `useBodyContainers().defaults` e as opções do lado são as opções locais, com prioridade para o lado.
+
+Um modo definido por objeto pode declarar `maxTabs`, `onFull`, `onReject`, `closeWhenEmpty`, `label`, `closedDropZone`, `expand` e `backdrop`. Modos definidos por classe retornam os mesmos padrões em `settings()`. `closedDropZoneAnchor` vale para containers custom.
+
+## Dialog
+
+Use `mode: 'dialog'`, estenda `DialogSplitContainerMode` ou registre um modo nomeado. No exemplo da tela **Modos e animação**, os dois containers usam `dialogo-demo`. Cada botão tenta abrir duas abas. O diálogo central herda `maxTabs: 1` e mantém a primeira aba. A segunda é recusada e recebe uma referência com `rejected: true` por causa de `onReject: 'cancel'`. O diálogo ancorado sobrescreve `maxTabs` para manter as duas.
+
+```ts
+import { provideSplitWindows, type SplitContainerOptions } from '@split-window/angular';
+
+provideSplitWindows({
+  modes: {
+    'dialogo-demo': {
+      extends: 'dialog',
+      maxTabs: 1,
+      onReject: 'cancel',
+      size: '24rem',
+      animation: { show: 'scale', hide: 'fade', attention: 'pulse' },
+    },
+  },
+});
+
+const dialogViewport: SplitContainerOptions = { mode: 'dialogo-demo' };
+const dialogParent: SplitContainerOptions = {
+  mode: 'dialogo-demo',
+  maxTabs: 2,
+  backdrop: { viewport: false, blockOutsideClick: false },
+  position: {
+    viewport: false,
+    horizontal: 'right',
+    vertical: 'bottom',
+    margin: { right: 16, bottom: '1rem' },
+  },
+};
+```
+
+No template, passe `dialogViewport` e `dialogParent` no input `splitContainerOptions` dos respectivos hosts.
+
+O diálogo começa centralizado na viewport (`position.viewport: true`). Use `position.viewport: false` para posicioná-lo dentro do pai do host. As opções `horizontal` (`left`, `center`, `right`) e `vertical` (`top`, `center`, `bottom`) são independentes, permitindo combinar bordas e cantos. A margem aceita pixels, valores CSS ou um objeto por borda. `size` define a largura e `position.height` pode fixar a altura. Caso contrário, a altura é determinada pelo conteúdo até o limite do espaço disponível.
+
+O diálogo usa o `label` do container como nome acessível, com a chave como fallback. Esse mesmo `label` identifica a zona de soltura nos demais modos. O `title` informado em `open()` é o título da aba.
+
+O diálogo tem um backdrop por padrão. O foco fica contido no diálogo quando o backdrop global bloqueia cliques. O diálogo fecha ao ficar vazio por padrão. `Escape` solicita o fechamento da aba ativa se ela for fechável e respeita `canClose`. É possível atualizar o posicionamento com o painel aberto substituindo as opções locais com `registry.updateContainerOptions(key, options)` ou alterando o input `splitContainerOptions`. No body, atualize o lado com `useBodyContainers()`.
+
+No [playground](playground.md), selecione `dialog` ou `dialogo-demo` para experimentar as opções e ver o código gerado. Para reposicionar um diálogo aberto pelo formulário, desative o backdrop ou seu bloqueio de cliques antes de abrir.
+
+## Backdrop
+
+`backdrop` é uma opção do modo e do container. `false` o desativa, `true` usa os padrões e um objeto permite sobrescrever cada opção. O diálogo tem backdrop por padrão. Os demais layouts exibem o backdrop quando habilitado.
+
+| Opção                 | Comportamento                                                                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `visible`             | Exibe o fundo. Padrão `true` quando habilitado.                                                                                                                                    |
+| `viewport`            | `true` cobre a janela. `false` cobre o pai do host. Se omitido, o diálogo usa a mesma referência de `position`, containers do body cobrem a janela e os custom usam o pai do host. |
+| `blockOutsideClick`   | Impede que o clique chegue ao conteúdo atrás do backdrop. Padrão `true`, mesmo com `visible: false`.                                                                               |
+| `closeOnOutsideClick` | Solicita o fechamento do container respeitando `closable` e `canClose`. Padrão `false`. Com `blockOutsideClick: false`, o clique também chega ao conteúdo atrás.                   |
+
+`manager.backdropClick` emite a chave e o evento original quando um clique é interceptado. Se o painel continuar aberto e `animation.attention` estiver configurada, o motor pode animar o painel. O backdrop visível usa fade com a duração e o delay da entrada ou da saída. Com as animações desativadas, a visibilidade muda imediatamente.
 
 ## Animação
 
@@ -82,9 +145,11 @@ provideSplitWindows({
 - Com `prefers-reduced-motion: reduce`, o motor é trocado pelo noop (desligue com `respectReducedMotion: false`).
 - O padrão é sem animação; `animation: true` (no container ou em `containerDefaults`) liga.
 
-### Abertura e fechamento (`show` e `hide`)
+### Abertura, fechamento e atenção
 
 As opções de fase (`preset`, `duration`, `easing`, `delay`, `origin`, `distance`, `scale`) no topo de `animation` valem para as duas fases. `show` (abertura) e `hide` (fechamento) sobrescrevem só a sua fase, com um preset ou um objeto:
+
+A fase opcional `attention` usa o mesmo motor e aceita duração, delay, easing e preset. O preset padrão é `pulse`, independente do preset de entrada e saída. Essa fase atua apenas no painel e preserva a opacidade do backdrop. Cliques durante a entrada ou saída não interrompem essas transições.
 
 ```ts
 animation: {
@@ -120,7 +185,7 @@ animation: {
 
 ### Presets próprios (`addPreset`)
 
-Cada motor aceita presets com nome, escolhidos em `preset`, `show` e `hide` como os prontos, em qualquer camada. `addPreset(nome, preset)` devolve o próprio motor, para encadear, e os mesmos presets também podem ir no construtor (`{ presets: { pop: ... } }`). Os nomes dos prontos são reservados, e um nome que o motor não conhece gera um erro na transição, que termina sem animação.
+Cada motor aceita presets com nome, escolhidos em `preset`, `show`, `hide` e `attention` como os prontos, em qualquer camada. `addPreset(nome, preset)` devolve o próprio motor, para encadear, e os mesmos presets também podem ir no construtor (`{ presets: { pop: ... } }`). Os nomes dos prontos são reservados, e um nome que o motor não conhece gera um erro na transição, que termina sem animação.
 
 ```ts
 provideSplitWindows({
@@ -156,7 +221,6 @@ provideSplitWindows({
 | --------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | visual    | `styles`: CSS injetado uma vez por documento, no primeiro uso             | `show`/`hide`: keyframes ou função do contexto (um vale pelo outro, ao contrário) |
 | variáveis | `variables`: variáveis CSS no shell, fixas ou função do contexto          | (nas funções de keyframes)                                                        |
-| backdrop  | `backdrop`: preset do backdrop (padrão `fade`)                            | `backdrop`: keyframes do backdrop (padrão: fade)                                  |
 | tamanhos  | `sizes: true`: anima o host em `push` e o padding da página, como `slide` | `sizes: true`, ou keyframes próprios em `host` e `push`                           |
 
 - Sem `sizes`, o preset próprio se comporta como `fade` e `scale` em relação ao layout: o espaço abre de uma vez no início da abertura e volta no fim do fechamento.
@@ -212,7 +276,7 @@ No estilo do `ngbRunTransition`: adiciona `split-enter-from` → `split-showing`
 
 ### Motor de keyframes (`@split-window/keyframes-animation`)
 
-Usa a Web Animations API. Os keyframes vêm do construtor (`show`, `hide`, `host`, `push`, `backdrop`; arrays ou funções que recebem o contexto) ou do preset da fase. Estenda e sobrescreva `keyframes`, `shellKeyframes`, `timing`, `translateEasing` ou `animatesSizes`.
+Usa a Web Animations API. Os keyframes vêm do construtor (`show`, `hide`, `attention`, `host`, `push`; arrays ou funções que recebem o contexto) ou do preset da fase. Estenda e sobrescreva `keyframes`, `shellKeyframes`, `timing`, `translateEasing` ou `animatesSizes`.
 
 ## Fechamento com `closeWhenEmpty`
 
@@ -222,7 +286,7 @@ Com duas abas, fechar uma faz ela sumir na hora. Ao fechar a **última**, o cont
 
 ```ts
 manager.containerTransitions.subscribe(({ key, phase, state, progress }) => ...);
-// phase: 'show' | 'hide'; state: 'start' | 'running' | 'done' | 'cancelled'
+// phase: 'show' | 'hide' | 'attention'; state: 'start' | 'running' | 'done' | 'cancelled'
 ```
 
 ## Engine e controller customizados

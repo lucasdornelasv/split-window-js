@@ -12,7 +12,7 @@ const CONFIGS: Record<string, { label: string; config?: SplitBodyContainersConfi
   {
     minimal: {
       label: 'Mínima',
-      code: `registry.useBodyContainers(); // only body-right, as the default`,
+      code: `registry.useBodyContainers(); // body-right as the default, plus body-dialog`,
     },
     full: {
       label: 'Quatro lados',

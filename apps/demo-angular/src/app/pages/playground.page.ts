@@ -10,7 +10,12 @@ import {
   type OnDestroy,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SplitContainerRegistry, SplitWindowManager } from '@split-window/angular';
+import {
+  SplitContainerRegistry,
+  SplitWindowManager,
+  type SplitContainerPosition,
+  type SplitBackdropOptions,
+} from '@split-window/angular';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
 import {
@@ -26,9 +31,11 @@ import {
   PRESETS,
   SIDES,
   bodyConfig,
+  closeWhenEmptyDefault,
   containerOptions,
   initialState,
   isBody,
+  isDialog,
   openOptions,
   playgroundCode,
   type ContainerConfig,
@@ -50,8 +57,8 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
     <p>
       Ative containers da página e do body, edite as opções de cada um e abra abas com qualquer
       combinação de opções. As mudanças valem na hora: os containers do body são reconfigurados com
-      <code>useBodyContainers()</code> (as abas continuam), e um container da página é registrado de
-      novo (as abas dele são fechadas). As opções globais do
+      <code>useBodyContainers()</code> e os da página com <code>updateContainerOptions()</code>. As
+      abas continuam abertas ao editar as opções. As opções globais do
       <code>provideSplitWindows()</code> valem na inicialização e aparecem no código.
     </p>
     <demo-example name="playground" heading="Todas as opções" [code]="code()">
@@ -139,6 +146,14 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
             }
           </legend>
           <label class="demo-field"
+            >name
+            <input
+              data-field="name"
+              [ngModel]="current().name"
+              (ngModelChange)="patchSelected({ name: $event })"
+            />
+          </label>
+          <label class="demo-field"
             >label
             <input
               data-field="label"
@@ -153,13 +168,26 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
               (ngModelChange)="patchSelected({ mode: $event })"
             >
               @for (m of modes; track m) {
-                <option [value]="m" [disabled]="m === 'inline' && isBody(selected())">
-                  {{ m || (isBody(selected()) ? '(padrão: overlay)' : '(padrão: inline)') }}
+                <option
+                  [value]="m"
+                  [disabled]="
+                    (m === 'inline' && isBody(selected())) ||
+                    (selected() === 'body-dialog' && !!m && !isDialog(m))
+                  "
+                >
+                  {{
+                    m ||
+                      (selected() === 'body-dialog'
+                        ? '(padrão: dialog)'
+                        : isBody(selected())
+                          ? '(padrão: overlay)'
+                          : '(padrão: inline)')
+                  }}
                 </option>
               }
             </select>
           </label>
-          @if (!isBody(selected())) {
+          @if (!isBody(selected()) && !isDialog(current().mode, selected())) {
             <label class="demo-field"
               >side
               <select
@@ -173,6 +201,59 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
               </select>
             </label>
           }
+          @if (isDialog(current().mode, selected())) {
+            <label class="demo-check">
+              <input
+                type="checkbox"
+                data-field="positionViewport"
+                [ngModel]="current().position.viewport ?? true"
+                (ngModelChange)="patchPosition({ viewport: $event })"
+              />
+              position.viewport
+            </label>
+            <label class="demo-field"
+              >position.horizontal
+              <select
+                data-field="positionHorizontal"
+                [ngModel]="current().position.horizontal ?? ''"
+                (ngModelChange)="patchPosition({ horizontal: $event || undefined })"
+              >
+                <option value="">(padrão: center)</option>
+                <option value="left">left</option>
+                <option value="center">center</option>
+                <option value="right">right</option>
+              </select>
+            </label>
+            <label class="demo-field"
+              >position.vertical
+              <select
+                data-field="positionVertical"
+                [ngModel]="current().position.vertical ?? ''"
+                (ngModelChange)="patchPosition({ vertical: $event || undefined })"
+              >
+                <option value="">(padrão: center)</option>
+                <option value="top">top</option>
+                <option value="center">center</option>
+                <option value="bottom">bottom</option>
+              </select>
+            </label>
+            <label class="demo-field"
+              >position.margin
+              <input
+                data-field="positionMargin"
+                placeholder="ex.: 1rem 24px"
+                [ngModel]="current().position.margin ?? ''"
+                (ngModelChange)="patchPosition({ margin: $event })"
+            /></label>
+            <label class="demo-field"
+              >position.height
+              <input
+                data-field="positionHeight"
+                placeholder="ex.: 180px"
+                [ngModel]="current().position.height ?? ''"
+                (ngModelChange)="patchPosition({ height: $event })"
+            /></label>
+          }
           <label class="demo-field"
             >size
             <input
@@ -181,8 +262,63 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
               [ngModel]="current().size"
               (ngModelChange)="patchSelected({ size: $event })"
           /></label>
+          <label class="demo-check">
+            <input
+              type="checkbox"
+              data-field="tabsEnabled"
+              [ngModel]="
+                current().tabsEnabled ??
+                (current().mode === 'dialogo-demo' || !isDialog(current().mode, selected()))
+              "
+              (ngModelChange)="patchSelected({ tabsEnabled: $event })"
+            />
+            tabs.enabled
+          </label>
+          <label class="demo-check">
+            <input
+              type="checkbox"
+              data-field="tabsShowWhenMultiple"
+              [ngModel]="current().showWhenMultiple ?? false"
+              (ngModelChange)="patchSelected({ showWhenMultiple: $event })"
+            />
+            tabs.showWhenMultiple
+          </label>
+          <label class="demo-check">
+            <input
+              type="checkbox"
+              data-field="stackEnabled"
+              [ngModel]="
+                current().stackEnabled ??
+                (current().mode !== 'dialogo-demo' && isDialog(current().mode, selected()))
+              "
+              (ngModelChange)="patchSelected({ stackEnabled: $event })"
+            />
+            stack.enabled
+          </label>
           <label class="demo-field"
-            >maxTabs
+            >stack.max
+            <input
+              type="number"
+              min="1"
+              data-field="stackMax"
+              [ngModel]="current().stackMax"
+              (ngModelChange)="patchSelected({ stackMax: $event ? +$event : null })"
+            />
+          </label>
+          <label class="demo-field"
+            >openPreference
+            <select
+              data-field="openPreference"
+              [ngModel]="current().openPreference"
+              (ngModelChange)="patchSelected({ openPreference: $event })"
+            >
+              <option value="">Padrão do modo</option>
+              <option value="tab">tab</option>
+              <option value="painel">painel</option>
+            </select>
+          </label>
+          <label class="demo-field"
+            >tabs.max
             <input
               type="number"
               min="1"
@@ -191,24 +327,26 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
               (ngModelChange)="patchSelected({ maxTabs: $event ? +$event : null })"
           /></label>
           <label class="demo-field"
-            >onFull
+            >tabs.onFull
             <select
               data-field="onFull"
               [ngModel]="current().onFull"
               (ngModelChange)="patchSelected({ onFull: $event })"
             >
+              <option value="">(padrão do modo)</option>
               @for (o of onFull; track o) {
                 <option [value]="o">{{ o }}</option>
               }
             </select>
           </label>
           <label class="demo-field"
-            >onReject
+            >tabs.onReject
             <select
               data-field="onReject"
               [ngModel]="current().onReject"
               (ngModelChange)="patchSelected({ onReject: $event })"
             >
+              <option value="">(padrão do modo)</option>
               @for (o of onReject; track o) {
                 <option [value]="o">{{ o }}</option>
               }
@@ -218,7 +356,9 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
             ><input
               type="checkbox"
               data-field="closeWhenEmpty"
-              [ngModel]="current().closeWhenEmpty"
+              [ngModel]="
+                current().closeWhenEmpty ?? closeWhenEmptyDefault(selected(), current().mode)
+              "
               (ngModelChange)="patchSelected({ closeWhenEmpty: $event })"
             />
             closeWhenEmpty</label
@@ -246,110 +386,126 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
               </select>
             </label>
             <p class="pg-note">
-              Opções iguais nas duas fases vão para o topo de <code>animation</code> no código.
+              Opções iguais na entrada e na saída vão para o topo de <code>animation</code> no
+              código.
             </p>
+            <label class="demo-check">
+              <input
+                type="checkbox"
+                data-field="attentionEnabled"
+                [ngModel]="current().attentionEnabled"
+                (ngModelChange)="patchSelected({ attentionEnabled: $event })"
+              />
+              animation.attention
+            </label>
             @for (phase of phases; track phase) {
-              <fieldset class="pg-phase" [attr.data-phase]="phase">
-                <legend>
-                  animation.{{ phase }} ({{ phase === 'show' ? 'abertura' : 'fechamento' }})
-                </legend>
-                <label class="demo-field"
-                  >preset
-                  <select
-                    [attr.data-field]="phase + '-preset'"
-                    [ngModel]="current()[phase].preset"
-                    (ngModelChange)="patchPhase(phase, { preset: $event })"
-                  >
-                    @for (p of presets; track p) {
-                      <option [value]="p">{{ p || '(pelo layout)' }}</option>
-                    }
-                  </select>
-                </label>
-                <label class="demo-field"
-                  >duration (ms)
-                  <input
-                    type="number"
-                    min="0"
-                    [attr.data-field]="phase + '-duration'"
-                    [ngModel]="current()[phase].duration"
-                    (ngModelChange)="patchPhase(phase, { duration: number($event) })"
-                /></label>
-                <label class="demo-field"
-                  >delay (ms)
-                  <input
-                    type="number"
-                    min="0"
-                    [attr.data-field]="phase + '-delay'"
-                    [ngModel]="current()[phase].delay"
-                    (ngModelChange)="patchPhase(phase, { delay: number($event) })"
-                /></label>
-                <label class="demo-field"
-                  >easing
-                  <select
-                    [attr.data-field]="phase + '-easing'"
-                    [ngModel]="current()[phase].easing"
-                    (ngModelChange)="patchPhase(phase, { easing: $event })"
-                  >
-                    @for (e of easings; track e) {
-                      <option [value]="e">{{ easingLabel(e, phase) }}</option>
-                    }
-                  </select>
-                </label>
-                @if (current()[phase].easing === 'cubic') {
+              @if (phase !== 'attention' || current().attentionEnabled) {
+                <fieldset class="pg-phase" [attr.data-phase]="phase">
+                  <legend>
+                    animation.{{ phase }} ({{
+                      phase === 'show' ? 'abertura' : phase === 'hide' ? 'fechamento' : 'atenção'
+                    }})
+                  </legend>
                   <label class="demo-field"
-                    >cubicBezier([x1, y1, x2, y2])
-                    <input
-                      [attr.data-field]="phase + '-cubic'"
-                      placeholder="0.2, 0, 0, 1"
-                      [ngModel]="current()[phase].cubic"
-                      (ngModelChange)="patchPhase(phase, { cubic: $event })"
-                  /></label>
-                }
-                @if (movesPanel(phase)) {
-                  <label class="demo-field"
-                    >origin
+                    >preset
                     <select
-                      [attr.data-field]="phase + '-origin'"
-                      [ngModel]="current()[phase].origin"
-                      (ngModelChange)="patchPhase(phase, { origin: $event })"
+                      [attr.data-field]="phase + '-preset'"
+                      [ngModel]="current()[phase].preset"
+                      (ngModelChange)="patchPhase(phase, { preset: $event })"
                     >
-                      @for (o of origins; track o) {
-                        <option [value]="o">
-                          {{
-                            o ||
-                              (current()[phase].preset === 'scale'
-                                ? '(center)'
-                                : '(o lado do container)')
-                          }}
+                      @for (p of presets; track p) {
+                        <option [value]="p">
+                          {{ p || (phase === 'attention' ? '(pulse)' : '(pelo layout)') }}
                         </option>
                       }
                     </select>
                   </label>
-                }
-                @if (current()[phase].preset !== 'scale' && movesPanel(phase)) {
                   <label class="demo-field"
-                    >distance (slide)
-                    <input
-                      [attr.data-field]="phase + '-distance'"
-                      placeholder="100% (px ou comprimento CSS)"
-                      [ngModel]="current()[phase].distance"
-                      (ngModelChange)="patchPhase(phase, { distance: $event })"
-                  /></label>
-                }
-                @if (current()[phase].preset === 'scale') {
-                  <label class="demo-field"
-                    >scale (menor que 1 cresce, maior que 1 encolhe)
+                    >duration (ms)
                     <input
                       type="number"
-                      min="0.05"
-                      step="0.05"
-                      placeholder="0.9"
-                      [attr.data-field]="phase + '-scale'"
-                      [ngModel]="current()[phase].scale"
-                      (ngModelChange)="patchPhase(phase, { scale: number($event) })"
+                      min="0"
+                      [attr.data-field]="phase + '-duration'"
+                      [ngModel]="current()[phase].duration"
+                      (ngModelChange)="patchPhase(phase, { duration: number($event) })"
                   /></label>
-                }
-              </fieldset>
+                  <label class="demo-field"
+                    >delay (ms)
+                    <input
+                      type="number"
+                      min="0"
+                      [attr.data-field]="phase + '-delay'"
+                      [ngModel]="current()[phase].delay"
+                      (ngModelChange)="patchPhase(phase, { delay: number($event) })"
+                  /></label>
+                  <label class="demo-field"
+                    >easing
+                    <select
+                      [attr.data-field]="phase + '-easing'"
+                      [ngModel]="current()[phase].easing"
+                      (ngModelChange)="patchPhase(phase, { easing: $event })"
+                    >
+                      @for (e of easings; track e) {
+                        <option [value]="e">{{ easingLabel(e, phase) }}</option>
+                      }
+                    </select>
+                  </label>
+                  @if (current()[phase].easing === 'cubic') {
+                    <label class="demo-field"
+                      >cubicBezier([x1, y1, x2, y2])
+                      <input
+                        [attr.data-field]="phase + '-cubic'"
+                        placeholder="0.2, 0, 0, 1"
+                        [ngModel]="current()[phase].cubic"
+                        (ngModelChange)="patchPhase(phase, { cubic: $event })"
+                    /></label>
+                  }
+                  @if (movesPanel(phase)) {
+                    <label class="demo-field"
+                      >origin
+                      <select
+                        [attr.data-field]="phase + '-origin'"
+                        [ngModel]="current()[phase].origin"
+                        (ngModelChange)="patchPhase(phase, { origin: $event })"
+                      >
+                        @for (o of origins; track o) {
+                          <option [value]="o">
+                            {{
+                              o ||
+                                (current()[phase].preset === 'scale'
+                                  ? '(center)'
+                                  : '(o lado do container)')
+                            }}
+                          </option>
+                        }
+                      </select>
+                    </label>
+                  }
+                  @if (current()[phase].preset !== 'scale' && movesPanel(phase)) {
+                    <label class="demo-field"
+                      >distance (slide)
+                      <input
+                        [attr.data-field]="phase + '-distance'"
+                        placeholder="100% (px ou comprimento CSS)"
+                        [ngModel]="current()[phase].distance"
+                        (ngModelChange)="patchPhase(phase, { distance: $event })"
+                    /></label>
+                  }
+                  @if (current()[phase].preset === 'scale') {
+                    <label class="demo-field"
+                      >scale (menor que 1 cresce, maior que 1 encolhe)
+                      <input
+                        type="number"
+                        min="0.05"
+                        step="0.05"
+                        placeholder="0.9"
+                        [attr.data-field]="phase + '-scale'"
+                        [ngModel]="current()[phase].scale"
+                        (ngModelChange)="patchPhase(phase, { scale: number($event) })"
+                    /></label>
+                  }
+                </fieldset>
+              }
             }
           }
           <label class="demo-field"
@@ -360,16 +516,39 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
               [ngModel]="current().panelClass"
               (ngModelChange)="patchSelected({ panelClass: $event })"
           /></label>
-          @if (isBody(selected())) {
-            <label class="demo-check"
-              ><input
-                type="checkbox"
-                data-field="backdrop"
-                [ngModel]="current().backdrop"
-                (ngModelChange)="patchSelected({ backdrop: $event })"
-              />
-              backdrop</label
+          <label class="demo-field">
+            backdrop
+            <select
+              data-field="backdrop"
+              [ngModel]="backdropSetting()"
+              (ngModelChange)="setBackdrop($event)"
             >
+              <option value="inherit">Padrão do modo</option>
+              <option value="off">Desativado</option>
+              <option value="custom">Configurar</option>
+            </select>
+          </label>
+          @if (backdropSetting() === 'custom') {
+            @for (field of backdropFields; track field) {
+              <label class="demo-field">
+                backdrop.{{ field }}
+                <select
+                  [attr.data-field]="'backdrop-' + field"
+                  [ngModel]="
+                    backdropOptions()[field] === undefined
+                      ? ''
+                      : backdropOptions()[field]
+                        ? 'true'
+                        : 'false'
+                  "
+                  (ngModelChange)="patchBackdrop(field, $event)"
+                >
+                  <option value="">Padrão</option>
+                  <option value="true">Sim</option>
+                  <option value="false">Não</option>
+                </select>
+              </label>
+            }
           }
           <label class="demo-check"
             ><input
@@ -433,6 +612,18 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
 
         <fieldset>
           <legend>Abertura</legend>
+          <label class="demo-field"
+            >openMode
+            <select
+              data-field="openMode"
+              [ngModel]="state().open.openMode"
+              (ngModelChange)="patchOpen({ openMode: $event })"
+            >
+              <option value="auto">auto</option>
+              <option value="tab">tab</option>
+              <option value="painel">painel</option>
+            </select>
+          </label>
           <label class="demo-field"
             >containerKey
             <select
@@ -663,7 +854,15 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
   readonly easings = EASINGS;
   readonly onFull = ON_FULL;
   readonly onReject = ON_REJECT;
+  readonly backdropFields = [
+    'visible',
+    'viewport',
+    'blockOutsideClick',
+    'closeOnOutsideClick',
+  ] as const;
   readonly isBody = isBody;
+  readonly isDialog = isDialog;
+  readonly closeWhenEmptyDefault = closeWhenEmptyDefault;
 
   readonly state = signal<PlaygroundState>(initialState());
   readonly selected = signal<ContainerKey>('esquerdo');
@@ -700,6 +899,33 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
     this.patchContainer(this.selected(), change);
   }
 
+  backdropSetting(): 'inherit' | 'off' | 'custom' {
+    const backdrop = this.current().backdrop;
+    return backdrop === undefined ? 'inherit' : backdrop === false ? 'off' : 'custom';
+  }
+
+  backdropOptions(): SplitBackdropOptions {
+    const backdrop = this.current().backdrop;
+    return typeof backdrop === 'object' ? backdrop : {};
+  }
+
+  setBackdrop(setting: string): void {
+    this.patchSelected({
+      backdrop: setting === 'inherit' ? undefined : setting === 'off' ? false : {},
+    });
+  }
+
+  patchBackdrop(field: keyof SplitBackdropOptions, value: string): void {
+    const options = { ...this.backdropOptions() };
+    if (value === '') delete options[field];
+    else options[field] = value === 'true';
+    this.patchSelected({ backdrop: options });
+  }
+
+  patchPosition(change: SplitContainerPosition): void {
+    this.patchSelected({ position: { ...this.current().position, ...change } });
+  }
+
   patchPhase(phase: Phase, change: Partial<PhaseConfig>): void {
     this.patchSelected({ [phase]: { ...this.current()[phase], ...change } });
   }
@@ -715,7 +941,7 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
   }
 
   easingLabel(easing: string, phase: Phase): string {
-    if (easing === '') return phase === 'show' ? '(padrão: decelerate)' : '(padrão: accelerate)';
+    if (easing === '') return phase === 'hide' ? '(padrão: accelerate)' : '(padrão: decelerate)';
     if (easing === 'spring-bouncy') return 'spring({ stiffness: 200, damping: 12 })';
     if (easing === 'spring') return 'spring()';
     if (easing === 'cubic') return 'cubicBezier([...])';
@@ -783,11 +1009,15 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
       if (json === (this.applied.get(key) ?? null) && this.registry.hasContainer(key) === !!json) {
         continue;
       }
-      if (this.registry.hasContainer(key)) this.registry.unregisterContainer(key);
-      this.applied.delete(key);
-      if (!options) continue;
+      const registered = this.registry.hasContainer(key);
+      if (!options) {
+        if (registered) this.registry.unregisterContainer(key);
+        this.applied.delete(key);
+        continue;
+      }
       try {
-        this.registry.registerContainer(key, this.hosts[key]().nativeElement, options);
+        if (registered) this.registry.updateContainerOptions(key, options);
+        else this.registry.registerContainer(key, this.hosts[key]().nativeElement, options);
         this.applied.set(key, json!);
       } catch (e) {
         errors.push(errorText(e));

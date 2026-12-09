@@ -10,14 +10,20 @@ import {
   SPLIT_BODY_SIDES,
   bodyContainerKey,
   bodySideOf,
+  mergeBackdrop,
   type ContainerState,
   type SplitBodyContainerOptions,
   type SplitBodyContainersConfig,
   type SplitBodySide,
+  type SplitBodyPlacement,
+  type SplitTabsOptions,
+  type SplitStackOptions,
   type SplitContainerOptions,
 } from '../model/types.js';
 import { validateContainerKey, validateContainerOptions } from '../model/validation.js';
 import { SplitContainerStack } from '../stack/split-container-stack.js';
+
+const BODY_PLACEMENTS: readonly SplitBodyPlacement[] = [...SPLIT_BODY_SIDES, 'dialog'];
 
 type AnyContainerOptions<THost> = SplitContainerOptions<THost> & SplitBodyContainerOptions<THost>;
 
@@ -38,14 +44,73 @@ export class ContainerRecord<THost = unknown> implements ContainerState<THost> {
 
   constructor(
     readonly key: string,
-    readonly kind: 'custom' | 'body',
-    readonly side: SplitBodySide | null,
-    readonly host: THost | null,
-    public options: Readonly<AnyContainerOptions<THost>>,
+    private readonly kindValue: 'custom' | 'body',
+    private readonly sideValue: SplitBodySide | null,
+    private readonly hostValue: THost | null,
+    private ownOptions: Readonly<AnyContainerOptions<THost>>,
+    readonly panelKey?: string,
   ) {}
 
+  /** @internal Registration that owns this panel, when it is a mounted or mountable panel. */
+  registration?: ContainerRecord<THost>;
+  /** @internal An outgoing panel continues to occupy its slot until its hide completes. */
+  closingPanel = false;
+  /** @internal */
+  retireWhenClosed = false;
+  private retainedTabs?: SplitTabsOptions;
+
+  get containerKey(): string {
+    return this.registration?.key ?? this.key;
+  }
+  get kind(): 'custom' | 'body' {
+    return this.registration?.kind ?? this.kindValue;
+  }
+  get side(): SplitBodySide | null {
+    return this.registration ? this.registration.side : this.sideValue;
+  }
+  get host(): THost | null {
+    return this.registration ? this.registration.host : this.hostValue;
+  }
+  get options(): Readonly<AnyContainerOptions<THost>> {
+    return this.registration?.options ?? this.ownOptions;
+  }
+  set options(value: Readonly<AnyContainerOptions<THost>>) {
+    this.ownOptions = value;
+  }
+  get name(): string {
+    return this.options.name?.trim() || this.containerKey;
+  }
+
+  get stackOptions(): SplitStackOptions {
+    return { enabled: this.options.mode === 'dialog', ...this.options.stack };
+  }
+
+  get stackEnabled(): boolean {
+    return this.stackOptions.enabled === true;
+  }
+
+  get tabOptions(): SplitTabsOptions {
+    const { tabs, maxTabs, onFull, onReject, mode } = this.options;
+    return (
+      this.retainedTabs ?? {
+        enabled: mode !== 'dialog',
+        max: maxTabs,
+        onFull,
+        onReject,
+        ...tabs,
+      }
+    );
+  }
+
+  /** @internal Retain the transferred panel's contents and tab policy. */
+  transferTo(registration: ContainerRecord<THost>): void {
+    this.retainedTabs = this.tabOptions;
+    this.registration = registration;
+    this.retireWhenClosed = true;
+  }
+
   get label(): string {
-    return this.options.label ?? this.key;
+    return this.options.label ?? this.containerKey;
   }
 
   get closeWhenEmpty(): boolean {
@@ -67,6 +132,9 @@ export type RegistryEvent<THost> =
 export class SplitContainerRegistry<THost = unknown> {
   private readonly containers = new Map<string, ContainerRecord<THost>>();
   private defaultKey: string | null = null;
+  private readonly panels = new Map<string, ContainerRecord<THost>>();
+  private readonly panelsByKey = new Map<string, ContainerRecord<THost>>();
+  private nextPanel = 0;
 
   /** @internal */
   readonly _events = new Subject<RegistryEvent<THost>>();
@@ -75,14 +143,25 @@ export class SplitContainerRegistry<THost = unknown> {
   registerContainer(key: string, host: THost, options?: SplitContainerOptions<THost>): void {
     validateContainerKey(key, 'key');
     if (key.startsWith('body-')) throw new SplitReservedContainerKeyError(key);
-    if (this.containers.has(key)) throw new SplitDuplicateContainerError(key);
+    if (this.containers.has(key) || this.panelsByKey.has(key))
+      throw new SplitDuplicateContainerError(key);
     if (host === null || host === undefined) {
       throw new SplitInvalidOptionError('host', host, 'o elemento host do container');
     }
     validateContainerOptions(options);
-    const record = new ContainerRecord(key, 'custom', null, host, { ...options });
+    const configured = this.configureOptions(key, 'custom', null, { ...options });
+    const record = new ContainerRecord(key, 'custom', null, host, configured);
     this.containers.set(key, record);
     this._events.next({ type: 'registered', record });
+  }
+
+  /** Replaces the options of a custom container, preserving its open tabs. */
+  updateContainerOptions(key: string, options?: SplitContainerOptions<THost>): void {
+    const record = this.assertExists(key);
+    if (record.kind === 'body') throw new SplitReservedContainerKeyError(key);
+    validateContainerOptions(options);
+    record.options = this.configureOptions(key, 'custom', null, { ...options });
+    this._events.next({ type: 'updated', record });
   }
 
   /** Unregisters a container. Its tabs receive `dismiss('container-removed')`, without `canClose`. */
@@ -96,17 +175,21 @@ export class SplitContainerRegistry<THost = unknown> {
   }
 
   /**
-   * Enables body containers. Without arguments: `{ right: true, default: 'right' }`.
+   * Enables body containers. Without arguments: `{ right: true, dialog: true, default: 'right' }`.
    * A new call replaces the previous config: sides not given are disabled.
    */
   useBodyContainers(config?: SplitBodyContainersConfig<THost>): void {
-    const cfg: SplitBodyContainersConfig<THost> = config ?? { right: true, default: 'right' };
+    const cfg: SplitBodyContainersConfig<THost> = config ?? {
+      right: true,
+      dialog: true,
+      default: 'right',
+    };
     if (cfg === null || typeof cfg !== 'object') {
       throw new SplitInvalidOptionError('useBodyContainers', cfg, 'objeto');
     }
     validateContainerOptions(cfg.defaults, 'defaults.', 'body');
-    const enabled = new Map<SplitBodySide, AnyContainerOptions<THost>>();
-    for (const side of SPLIT_BODY_SIDES) {
+    const enabled = new Map<SplitBodyPlacement, AnyContainerOptions<THost>>();
+    for (const side of BODY_PLACEMENTS) {
       const value = cfg[side];
       if (value === undefined || value === false) continue;
       if (value !== true && (value === null || typeof value !== 'object')) {
@@ -114,18 +197,42 @@ export class SplitContainerRegistry<THost = unknown> {
       }
       const own = value === true ? {} : value;
       validateContainerOptions(own, `${side}.`, 'body');
-      enabled.set(side, { closeWhenEmpty: true, ...cfg.defaults, ...own });
+      const options = this.configureOptions(
+        bodyContainerKey(side),
+        'body',
+        side === 'dialog' ? null : side,
+        {
+          ...cfg.defaults,
+          ...(side === 'dialog' && { mode: 'dialog' }),
+          ...own,
+          ...((cfg.defaults?.tabs || own.tabs) && {
+            tabs: {
+              ...cfg.defaults?.tabs,
+              ...(own.maxTabs !== undefined && { max: own.maxTabs }),
+              ...(own.onFull !== undefined && { onFull: own.onFull }),
+              ...(own.onReject !== undefined && { onReject: own.onReject }),
+              ...own.tabs,
+            },
+          }),
+          ...(cfg.defaults?.stack &&
+            own.stack && { stack: { ...cfg.defaults.stack, ...own.stack } }),
+          ...(own.backdrop !== undefined && {
+            backdrop: mergeBackdrop(cfg.defaults?.backdrop, own.backdrop),
+          }),
+        },
+      );
+      enabled.set(side, options);
     }
     if (cfg.default !== undefined) {
-      if (!SPLIT_BODY_SIDES.includes(cfg.default)) {
-        throw new SplitInvalidOptionError('default', cfg.default, SPLIT_BODY_SIDES.join(' | '));
+      if (!BODY_PLACEMENTS.includes(cfg.default)) {
+        throw new SplitInvalidOptionError('default', cfg.default, BODY_PLACEMENTS.join(' | '));
       }
       if (!enabled.has(cfg.default)) {
         throw new SplitContainerNotFoundError(bodyContainerKey(cfg.default), this.keys(), true);
       }
     }
 
-    for (const side of SPLIT_BODY_SIDES) {
+    for (const side of BODY_PLACEMENTS) {
       const key = bodyContainerKey(side);
       const existing = this.containers.get(key);
       const options = enabled.get(side);
@@ -135,12 +242,28 @@ export class SplitContainerRegistry<THost = unknown> {
         existing.options = options;
         this._events.next({ type: 'updated', record: existing });
       } else if (options) {
-        const record = new ContainerRecord<THost>(key, 'body', side, null, options);
+        const record = new ContainerRecord<THost>(
+          key,
+          'body',
+          side === 'dialog' ? null : side,
+          null,
+          options,
+        );
         this.containers.set(key, record);
         this._events.next({ type: 'registered', record });
       }
     }
     if (cfg.default) this.defaultKey = bodyContainerKey(cfg.default);
+  }
+
+  /** Lets adapters resolve defaults on the final options before publishing a record. */
+  protected configureOptions(
+    _key: string,
+    kind: 'custom' | 'body',
+    _side: SplitBodySide | null,
+    options: AnyContainerOptions<THost>,
+  ): AnyContainerOptions<THost> {
+    return kind === 'body' ? { closeWhenEmpty: true, ...options } : options;
   }
 
   /**
@@ -190,14 +313,61 @@ export class SplitContainerRegistry<THost = unknown> {
   assertExists(key: string): ContainerRecord<THost> {
     const record = this.containers.get(key);
     if (!record) {
-      throw new SplitContainerNotFoundError(key, this.keys(), bodySideOf(key) !== null);
+      throw new SplitContainerNotFoundError(
+        key,
+        this.keys(),
+        bodySideOf(key) !== null || key === 'body-dialog',
+      );
     }
     return record;
   }
 
   /** @internal */
   _get(key: string): ContainerRecord<THost> | undefined {
-    return this.containers.get(key);
+    return this.panels.get(key) ?? this.panelsByKey.get(key) ?? this.containers.get(key);
+  }
+
+  /** @internal */
+  _panel(key: string): ContainerRecord<THost> | undefined {
+    return this.panelsByKey.get(key) ?? this.panels.get(key);
+  }
+
+  /** @internal */
+  _panels(containerKey?: string): ContainerRecord<THost>[] {
+    return [...this.panels.values()].filter(
+      (panel) => containerKey === undefined || panel.containerKey === containerKey,
+    );
+  }
+
+  /** @internal */
+  _createPanel(registration: ContainerRecord<THost>): ContainerRecord<THost> {
+    let panelKey: string;
+    do {
+      panelKey = `panel-${++this.nextPanel}`;
+    } while (this.containers.has(panelKey) || this.panelsByKey.has(panelKey));
+    const key =
+      !registration.stackEnabled && !this.panels.has(registration.key)
+        ? registration.key
+        : panelKey;
+    const panel = new ContainerRecord<THost>(
+      key,
+      registration.kind,
+      registration.side,
+      registration.host,
+      registration.options,
+      panelKey,
+    );
+    panel.registration = registration;
+    panel.retireWhenClosed = registration.stackEnabled;
+    this.panels.set(key, panel);
+    this.panelsByKey.set(panelKey, panel);
+    return panel;
+  }
+
+  /** @internal */
+  _releasePanel(panel: ContainerRecord<THost>): void {
+    this.panels.delete(panel.key);
+    if (panel.panelKey) this.panelsByKey.delete(panel.panelKey);
   }
 
   /** @internal */

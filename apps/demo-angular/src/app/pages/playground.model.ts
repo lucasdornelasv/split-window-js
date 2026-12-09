@@ -2,18 +2,29 @@ import {
   SPLIT_EASINGS,
   cubicBezier,
   spring,
+  type SplitBackdropInput,
   type SplitBodyContainerOptions,
   type SplitBodyContainersConfig,
   type SplitBodySide,
+  type SplitBodyPlacement,
+  type SplitOpenMode,
   type SplitContainerOptions,
+  type SplitContainerPosition,
   type SplitOverflowStrategy,
   type SplitRejectStrategy,
   type SplitWindowOptions,
 } from '@split-window/angular';
+import { DEMO_DIALOG_MODE } from '../shared/dialog-mode';
 
-/** Containers of the playground: three of the page and the four body sides. */
+/** Containers of the playground: three of the page, the four body sides and the body dialog. */
 export const CUSTOM_KEYS = ['esquerdo', 'direito', 'inferior'] as const;
-export const BODY_KEYS = ['body-left', 'body-right', 'body-top', 'body-bottom'] as const;
+export const BODY_KEYS = [
+  'body-left',
+  'body-right',
+  'body-top',
+  'body-bottom',
+  'body-dialog',
+] as const;
 export const CONTAINER_KEYS = [...CUSTOM_KEYS, ...BODY_KEYS] as const;
 
 export type CustomKey = (typeof CUSTOM_KEYS)[number];
@@ -27,12 +38,12 @@ export const ON_FULL: SplitOverflowStrategy[] = [
   'replace-same-label',
 ];
 export const ON_REJECT: SplitRejectStrategy[] = ['throw', 'redirect-default', 'cancel'];
-export const MODES = ['', 'inline', 'push', 'overlay', 'drawer'] as const;
+export const MODES = ['', 'inline', 'push', 'overlay', 'dialog', 'dialogo-demo', 'drawer'] as const;
 export const ENGINES = ['', 'css', 'keyframes', 'none'] as const;
 /** Built-in presets, and `pop`, added to both engines of the demo (app.config.ts). */
-export const PRESETS = ['', 'slide', 'fade', 'scale', 'collapse', 'none', 'pop'] as const;
+export const PRESETS = ['', 'slide', 'fade', 'scale', 'collapse', 'pulse', 'none', 'pop'] as const;
 export const SIDES: SplitBodySide[] = ['left', 'right', 'top', 'bottom'];
-export const PHASES = ['show', 'hide'] as const;
+export const PHASES = ['show', 'hide', 'attention'] as const;
 export const ORIGINS = ['', 'left', 'right', 'top', 'bottom', 'center'] as const;
 /** `''`: the default of the phase; `cubic`: `cubicBezier()` with the points typed. */
 export const EASINGS = [
@@ -70,10 +81,17 @@ export interface PhaseConfig {
 export interface ContainerConfig {
   enabled: boolean;
   label: string;
+  name: string;
+  tabsEnabled?: boolean;
+  showWhenMultiple?: boolean;
+  stackEnabled?: boolean;
+  stackMax: number | null;
+  openPreference: '' | 'tab' | 'painel';
   maxTabs: number | null;
-  onFull: SplitOverflowStrategy;
-  onReject: SplitRejectStrategy;
-  closeWhenEmpty: boolean;
+  onFull: SplitOverflowStrategy | '';
+  onReject: SplitRejectStrategy | '';
+  closeWhenEmpty: boolean | null;
+  position: SplitContainerPosition;
   mode: (typeof MODES)[number];
   /** Custom containers only (body containers take it from the key). */
   side: SplitBodySide;
@@ -84,9 +102,11 @@ export interface ContainerConfig {
   show: PhaseConfig;
   /** Closing. */
   hide: PhaseConfig;
+  attentionEnabled: boolean;
+  attention: PhaseConfig;
   panelClass: string;
   /** Body containers only. */
-  backdrop: boolean;
+  backdrop?: SplitBackdropInput;
   expand: boolean;
   expandMaxWidth: string;
   expandMargin: number;
@@ -99,6 +119,7 @@ export interface ContainerConfig {
 export interface OpenConfig {
   /** Empty: no `containerKey`, so the default container. */
   target: '' | ContainerKey;
+  openMode: SplitOpenMode;
   title: string;
   groupKey: string;
   text: string;
@@ -116,10 +137,13 @@ export interface PlaygroundState {
 }
 
 export const isBody = (key: ContainerKey): key is BodyKey => key.startsWith('body-');
-export const bodySide = (key: BodyKey): SplitBodySide => key.slice(5) as SplitBodySide;
+export const bodySide = (key: BodyKey): SplitBodyPlacement => key.slice(5) as SplitBodyPlacement;
 
-/** Default of `closeWhenEmpty` in the library: `true` on the body, `false` elsewhere. */
-const closeWhenEmptyDefault = (key: ContainerKey) => isBody(key);
+export const isDialog = (mode: ContainerConfig['mode'], key?: ContainerKey) =>
+  key === 'body-dialog' || mode === 'dialog' || mode === 'dialogo-demo';
+
+export const closeWhenEmptyDefault = (key: ContainerKey, mode: ContainerConfig['mode']) =>
+  isBody(key) || isDialog(mode);
 
 export function emptyPhase(): PhaseConfig {
   return {
@@ -134,14 +158,18 @@ export function emptyPhase(): PhaseConfig {
   };
 }
 
-function container(key: ContainerKey, change: Partial<ContainerConfig> = {}): ContainerConfig {
+function container(change: Partial<ContainerConfig> = {}): ContainerConfig {
   return {
     enabled: false,
     label: '',
+    name: '',
+    stackMax: null,
+    openPreference: '',
     maxTabs: null,
-    onFull: 'reject',
-    onReject: 'throw',
-    closeWhenEmpty: closeWhenEmptyDefault(key),
+    onFull: '',
+    onReject: '',
+    closeWhenEmpty: null,
+    position: {},
     mode: '',
     side: 'right',
     size: '',
@@ -150,7 +178,8 @@ function container(key: ContainerKey, change: Partial<ContainerConfig> = {}): Co
     show: emptyPhase(),
     hide: emptyPhase(),
     panelClass: '',
-    backdrop: false,
+    attentionEnabled: false,
+    attention: emptyPhase(),
     expand: true,
     expandMaxWidth: '',
     expandMargin: 0,
@@ -164,17 +193,19 @@ function container(key: ContainerKey, change: Partial<ContainerConfig> = {}): Co
 export function initialState(): PlaygroundState {
   return {
     containers: {
-      esquerdo: container('esquerdo', { enabled: true, side: 'left', label: 'Esquerdo' }),
-      direito: container('direito', { side: 'right', mode: 'push', size: '280px' }),
-      inferior: container('inferior', { side: 'bottom', mode: 'overlay', size: '160px' }),
-      'body-left': container('body-left'),
-      'body-right': container('body-right', { enabled: true }),
-      'body-top': container('body-top'),
-      'body-bottom': container('body-bottom'),
+      esquerdo: container({ enabled: true, side: 'left', label: 'Esquerdo' }),
+      direito: container({ side: 'right', mode: 'push', size: '280px' }),
+      inferior: container({ side: 'bottom', mode: 'overlay', size: '160px' }),
+      'body-left': container(),
+      'body-right': container({ enabled: true }),
+      'body-top': container(),
+      'body-bottom': container(),
+      'body-dialog': container({ enabled: true }),
     },
     defaultKey: '',
     open: {
       target: '',
+      openMode: 'auto',
       title: '',
       groupKey: '',
       text: '',
@@ -254,6 +285,7 @@ function animationOptions(c: ContainerConfig, asCode: boolean): unknown {
     Object.keys(p).length === 1 && p['preset'] ? p['preset'] : p;
   if (Object.keys(show).length) animation['show'] = phase(show);
   if (Object.keys(hide).length) animation['hide'] = phase(hide);
+  if (c.attentionEnabled) animation['attention'] = phase(phaseOptions(c.attention, asCode));
   return Object.keys(animation).length ? animation : true;
 }
 
@@ -268,16 +300,34 @@ export function containerOptions(
 ): SplitContainerOptions & SplitBodyContainerOptions {
   const o: SplitContainerOptions & SplitBodyContainerOptions = {};
   if (c.label) o.label = c.label;
+  if (c.name) o.name = c.name;
+  if (c.openPreference) o.openPreference = c.openPreference;
+  const tabs: NonNullable<SplitContainerOptions['tabs']> = {};
+  if (c.tabsEnabled !== undefined) tabs.enabled = c.tabsEnabled;
+  if (c.showWhenMultiple !== undefined) tabs.showWhenMultiple = c.showWhenMultiple;
+  if (c.maxTabs !== null) tabs.max = c.maxTabs;
+  if (c.onFull) tabs.onFull = c.onFull;
+  if (c.onReject) tabs.onReject = c.onReject;
+  if (Object.keys(tabs).length) o.tabs = tabs;
+  if (c.stackEnabled !== undefined || c.stackMax !== null) {
+    o.stack = {
+      ...(c.stackEnabled !== undefined && { enabled: c.stackEnabled }),
+      ...(c.stackMax !== null && { max: c.stackMax }),
+    };
+  }
   if (c.mode) o.mode = c.mode;
-  if (!isBody(key) && c.side !== 'right') o.side = c.side;
+  if (!isBody(key) && !isDialog(c.mode) && c.side !== 'right') o.side = c.side;
   if (c.size) o.size = c.size;
-  if (c.maxTabs) o.maxTabs = c.maxTabs;
-  if (c.onFull !== 'reject') o.onFull = c.onFull;
-  if (c.onReject !== 'throw') o.onReject = c.onReject;
-  if (c.closeWhenEmpty !== closeWhenEmptyDefault(key)) o.closeWhenEmpty = c.closeWhenEmpty;
+  if (c.closeWhenEmpty !== null) o.closeWhenEmpty = c.closeWhenEmpty;
+  if (isDialog(c.mode, key)) {
+    const position = Object.fromEntries(
+      Object.entries(c.position).filter(([, value]) => value !== '' && value !== undefined),
+    );
+    if (Object.keys(position).length) o.position = position;
+  }
   if (c.animation) o.animation = animationOptions(c, asCode) as SplitContainerOptions['animation'];
   if (c.panelClass) o.panelClass = c.panelClass;
-  if (isBody(key) && c.backdrop) o.backdrop = true;
+  if (c.backdrop !== undefined) o.backdrop = c.backdrop;
   if (!c.expand) o.expand = false;
   else if (c.expandMaxWidth || c.expandMargin || c.expandAlign !== 'center') {
     o.expand = {
@@ -314,6 +364,7 @@ export function openOptions(s: PlaygroundState): SplitWindowOptions {
   const o = s.open;
   const options: SplitWindowOptions = {};
   if (o.target) options.containerKey = o.target;
+  if (o.openMode !== 'auto') options.openMode = o.openMode;
   if (o.title) options.title = o.title;
   if (o.groupKey) options.groupKey = o.groupKey;
   if (!o.activate) options.activate = false;
@@ -358,6 +409,11 @@ export function playgroundCode(s: PlaygroundState): string {
     "      panelClass: 'demo-drawer',",
     "      animation: { preset: 'slide', duration: 260 },",
     '    },',
+    ...(CONTAINER_KEYS.some(
+      (key) => s.containers[key].enabled && s.containers[key].mode === 'dialogo-demo',
+    )
+      ? [`    'dialogo-demo': ${literal(DEMO_DIALOG_MODE, '    ')},`]
+      : []),
     '  },',
     '});',
     '',

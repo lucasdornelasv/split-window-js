@@ -31,7 +31,7 @@ import { provideSplitWindows } from '@split-window/angular';
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    // só body-right, sem limite de abas, como container padrão
+    // body-right como padrão e body-dialog para diálogos
     provideSplitWindows({ bodyContainers: true }),
   ],
 };

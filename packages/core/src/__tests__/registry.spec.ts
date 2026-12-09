@@ -58,6 +58,12 @@ describe('SplitContainerRegistry', () => {
     expect(() => r.registerContainer('a', host(), { expand: { maxWidth: '90em' } })).toThrow(
       /expand.maxWidth/,
     );
+    for (const field of ['visible', 'viewport', 'blockOutsideClick', 'closeOnOutsideClick']) {
+      expect(() => r.registerContainer('a', host(), { backdrop: { [field]: 'yes' } })).toThrow(
+        `backdrop.${field}`,
+      );
+    }
+    expect(() => r.registerContainer('a', host(), { backdrop: [] as never })).toThrow(/backdrop/);
     expect(() => r.useBodyContainers({ right: { size: '' } })).toThrow(/right.size/);
     expect(() => r.useBodyContainers({ right: 5 as never })).toThrow(/right/);
     expect(() => r.useBodyContainers({ defaults: { maxTabs: -1 } })).toThrow(/defaults.maxTabs/);
@@ -153,9 +159,9 @@ describe('SplitContainerRegistry', () => {
         const err = e as SplitContainerNotFoundError;
         expect(err).toBeInstanceOf(SplitContainerNotFoundError);
         expect(err.containerKey).toBe('contratos');
-        expect(err.availableKeys).toEqual(['body-right', 'painel-esquerdo']);
+        expect(err.availableKeys).toEqual(['body-right', 'body-dialog', 'painel-esquerdo']);
         expect(err.message).toBe(
-          "Nenhum container configurado com a chave 'contratos'. Containers disponíveis: body-right, painel-esquerdo.",
+          "Nenhum container configurado com a chave 'contratos'. Containers disponíveis: body-right, body-dialog, painel-esquerdo.",
         );
       }
     });
@@ -186,10 +192,10 @@ describe('SplitContainerRegistry', () => {
   });
 
   describe('useBodyContainers', () => {
-    it('without arguments enables only body-right as default, with no limit', () => {
+    it('without arguments enables body-right and body-dialog, with right as default', () => {
       const r = new SplitContainerRegistry<Host>();
       r.useBodyContainers();
-      expect(r.getContainerKeys()).toEqual(['body-right']);
+      expect(r.getContainerKeys()).toEqual(['body-right', 'body-dialog']);
       expect(r.getDefaultContainer()).toBe('body-right');
       expect(r._get('body-right')!.options.maxTabs).toBeUndefined();
       expect(r._get('body-right')!.closeWhenEmpty).toBe(true);
@@ -316,7 +322,7 @@ describe('container state (controller)', () => {
     controller.restoreContainer('b');
     controller.restoreContainer('b');
     expect(controller.getExpandedContainer()).toBeNull();
-    expect(states).toEqual([
+    expect(states).toMatchObject([
       { key: 'a', open: true, expanded: false },
       { key: 'b', open: true, expanded: false },
       { key: 'c', open: true, expanded: false },
@@ -343,7 +349,12 @@ describe('container state (controller)', () => {
     const states: unknown[] = [];
     controller.containerStateChanged.subscribe((s) => states.push(s));
     registry.unregisterContainer('a');
-    expect(states.at(-1)).toEqual({ key: 'a', open: false, expanded: false });
+    expect(states.at(-1)).toMatchObject({
+      key: 'a',
+      open: false,
+      expanded: false,
+      containerKey: 'a',
+    });
   });
 
   it('destroy completes the observables and disconnects the engine', () => {

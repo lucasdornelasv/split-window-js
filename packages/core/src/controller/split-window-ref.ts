@@ -35,6 +35,7 @@ export interface SplitRefState {
   canClose: SplitCloseGuard | null;
   canMove: SplitMoveGuard | null;
   containerKey: string | null;
+  panelKey: string | null;
   status: 'open' | 'closed' | 'rejected';
   createdSeq: number;
   activatedSeq: number;
@@ -104,6 +105,7 @@ export class SplitWindowRef<T = unknown> {
       canClose: options.canClose ?? null,
       canMove: options.canMove ?? null,
       containerKey: null,
+      panelKey: null,
       status: 'open',
       createdSeq,
       activatedSeq: 0,
@@ -131,6 +133,11 @@ export class SplitWindowRef<T = unknown> {
   /** Current container, or `null` after closing or when rejected. */
   get containerKey(): string | null {
     return this._state.containerKey;
+  }
+
+  /** Identity of the panel showing this content. */
+  get panelKey(): string | null {
+    return this._state.panelKey;
   }
 
   get title(): string {
@@ -183,7 +190,7 @@ export class SplitWindowRef<T = unknown> {
   }
 
   /**
-   * Moves the tab. Without `index`, to the end of the strip. Returns `true` when the tab
+   * Moves the tab to a panel key or a registered container key. Without `index`, to the end. Returns `true` when the tab
    * changed place, `false` when the destination refused it.
    */
   moveTo(containerKey: string, index?: number): boolean {
@@ -336,6 +343,7 @@ export class SplitWindowRef<T = unknown> {
   _settle(kind: 'close' | 'dismiss', value: any): void {
     this._state.status = 'closed';
     this._state.containerKey = null;
+    this._state.panelKey = null;
     if (kind === 'close') {
       this.closedSubject.next(value);
       this.resolveResult(value);

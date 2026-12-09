@@ -208,12 +208,12 @@ describe('KeyframesSplitAnimationEngine: keyframes only', () => {
     for (const name of ['a', 'b', 'c']) {
       expect(() => engine.animate(context({ options: { preset: name } }).ctx)).not.toThrow();
     }
-    for (const name of ['slide', 'fade', 'scale', 'collapse', 'none', '', ' ']) {
+    for (const name of ['slide', 'fade', 'scale', 'collapse', 'pulse', 'none', '', ' ']) {
       expect(() => engine.addPreset(name, { show }), name).toThrow(/presets/);
     }
     expect(() => engine.addPreset('x', null as never)).toThrow(/presets\.x/);
     expect(() => engine.addPreset('x', { show: 'a' as never })).toThrow(/presets\.x\.show/);
-    expect(() => engine.addPreset('x', { backdrop: 3 as never })).toThrow(/backdrop/);
+    expect(() => engine.addPreset('x', { attention: 3 as never })).toThrow(/attention/);
     expect(() => engine.addPreset('x', { sizes: 'yes' as never })).toThrow(/sizes/);
   });
 
@@ -236,19 +236,18 @@ describe('KeyframesSplitAnimationEngine: keyframes only', () => {
     expect(animations.map((a) => a.el)).toEqual([shell]);
   });
 
-  it('host, push and backdrop of a preset play (backwards on hide) without sizes', () => {
+  it('a custom preset still fades the backdrop with the shell timing', () => {
     const engine = new KeyframesSplitAnimationEngine().addPreset('own', {
       show: [{ opacity: 0 }, { opacity: 1 }],
       host: [{ width: '10px' }, { width: '20px' }],
       push: [{ paddingRight: '1px' }, { paddingRight: '2px' }],
-      backdrop: [{ opacity: 0.2 }, { opacity: 1 }],
     });
     const target = document.createElement('main');
     const backdrop = document.createElement('div');
     const { ctx, host } = context({
       phase: 'hide',
       layout: 'push',
-      options: { preset: 'own' },
+      options: { preset: 'own', duration: 320, delay: 40 },
       from: frame({ hostSize: '300px', push: '300px' }),
       to: frame({ hostSize: '0px', push: '0px' }),
       properties: { host: 'width', push: 'padding-right' },
@@ -257,7 +256,27 @@ describe('KeyframesSplitAnimationEngine: keyframes only', () => {
     const of = (el: Element) => animations.find((a) => a.el === el)!.keyframes;
     expect(of(host)).toEqual([{ width: '20px' }, { width: '10px' }]);
     expect(of(target)).toEqual([{ paddingRight: '2px' }, { paddingRight: '1px' }]);
-    expect(of(backdrop)).toEqual([{ opacity: 1 }, { opacity: 0.2 }]);
+    expect(of(backdrop)).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+    expect(animations.find((a) => a.el === backdrop)!.options).toMatchObject({
+      duration: 320,
+      delay: 40,
+    });
+  });
+
+  it('pulses on attention without animating the backdrop or layout', () => {
+    const { ctx, shell } = context({ options: { preset: 'pulse' } });
+    const backdrop = document.createElement('div');
+    void new KeyframesSplitAnimationEngine().animate({
+      ...ctx,
+      phase: 'attention',
+      elements: { ...ctx.elements, backdrop },
+    });
+    expect(animations.map((a) => a.el)).toEqual([shell]);
+    expect(animations[0].keyframes.map((frame) => frame.transform)).toEqual([
+      'scale(1)',
+      'scale(1.04)',
+      'scale(1)',
+    ]);
   });
 
   it('holds the end state (fill: both) until cleanup cancels the animations', async () => {

@@ -129,6 +129,119 @@ test.describe('Modos e animação', () => {
       .toBe('0px');
   });
 
+  test('the two dialog examples inherit and override the named mode limit', async ({ page }) => {
+    await gotoPage(page, 'modos');
+    await page.locator('[data-action="dialog-viewport"]').click();
+    const modal = page.getByRole('dialog', { name: 'dialog-viewport' });
+    await expect(modal).toHaveAttribute('aria-modal', 'true');
+    await expect(tabLabels(page, 'dialog-viewport')).toHaveText(['Aba 1']);
+    await expect(modal).not.toHaveClass(/split-animating/);
+    await page.mouse.click(8, 8);
+    const log = page.locator('[data-log="transitions"]');
+    await expect(log).toContainText('dialog-viewport: backdropClick');
+    await expect(log).toContainText('dialog-viewport: attention done');
+    await page.keyboard.press('Escape');
+    await expect(modal).toBeHidden();
+
+    await page.locator('[data-action="dialog-parent"]').click();
+    const anchored = page.getByRole('dialog', { name: 'dialog-parent' });
+    await expect(tabLabels(page, 'dialog-parent')).toHaveText(['Aba 1', 'Aba 2']);
+    await expect(anchored).not.toHaveClass(/split-animating/);
+    const area = (await page.locator('[data-dialog-area]').boundingBox())!;
+    const panel = (await anchored.boundingBox())!;
+    expect(area.x + area.width - panel.x - panel.width).toBeCloseTo(17);
+    expect(area.y + area.height - panel.y - panel.height).toBeCloseTo(17);
+  });
+
+  test('stacks inline panels and shows tabs only when a panel gets a second content', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'modos');
+    const open = page.locator('[data-action="open-stack-inline"]');
+    await open.click();
+    const panels = page.locator('[data-host="pilha-inline"] split-container');
+    await expect(panels).toHaveCount(1);
+    await expect(panels.first().getByRole('tablist')).toHaveCount(0);
+    await open.click();
+    await expect(panels).toHaveCount(2);
+    await open.click();
+    await expect(panels).toHaveCount(2);
+    await expect(panels.first().getByRole('tab')).toHaveCount(2);
+    await expect(panels.last().getByRole('tab')).toHaveCount(0);
+    await panels.first().locator('.split-tab__close').first().click();
+    await expect(panels.first().getByRole('tablist')).toHaveCount(0);
+  });
+
+  test('drags a content by its handle between two panels of the same stack', async ({ page }) => {
+    await gotoPage(page, 'modos');
+    const open = page.locator('[data-action="open-stack-inline"]');
+    await open.click();
+    await open.click();
+    const panels = page.locator('[data-host="pilha-inline"] split-container');
+    await expect(panels).toHaveCount(2);
+    const targetKey = await panels.last().getAttribute('data-panel-key');
+    await page.locator('[data-host="pilha-inline"]').scrollIntoViewIfNeeded();
+    const source = (await panels
+      .first()
+      .getByRole('button', { name: 'Mover conteúdo' })
+      .boundingBox())!;
+    const target = (await panels.last().locator('.split-content').boundingBox())!;
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 24 });
+    await page.mouse.up();
+    await expect(panels).toHaveCount(1);
+    await expect(panels.first()).toHaveAttribute('data-panel-key', targetKey!);
+    await expect(panels.first().getByRole('tab')).toHaveCount(2);
+  });
+
+  test('moves a body push panel to body-dialog and back without replacing its contents', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'modos');
+    const open = page.locator('[data-action="body-push"]');
+    await open.click();
+    const source = container(page, 'body-right');
+    const panelKey = await source.getAttribute('data-panel-key');
+    expect(panelKey).toBeTruthy();
+    const panel = page.locator(`split-container[data-panel-key="${panelKey}"]`);
+    await open.click();
+    await expect(panel.getByRole('tab')).toHaveCount(2);
+    await panel.locator('textarea:visible').fill('mantido na transferência');
+
+    await panel.getByRole('button', { name: 'Opções do painel' }).click();
+    await page.getByRole('menuitem', { name: 'body-dialog' }).click();
+    await expect(panel).toHaveAttribute('data-container-key', 'body-dialog');
+    await expect(panel).toHaveAttribute('role', 'dialog');
+    await expect(panel.getByRole('tab')).toHaveCount(2);
+    await expect(panel.locator('textarea:visible')).toHaveValue('mantido na transferência');
+    await expect
+      .poll(() => page.locator('body').evaluate((el) => getComputedStyle(el).paddingRight))
+      .toBe('0px');
+
+    await panel.getByRole('button', { name: 'Opções do painel' }).click();
+    await page.getByRole('menuitem', { name: 'body-right' }).click();
+    await expect(panel).toHaveAttribute('data-container-key', 'body-right');
+    await expect(panel.locator('textarea:visible')).toHaveValue('mantido na transferência');
+    await expect
+      .poll(() => page.locator('body').evaluate((el) => getComputedStyle(el).paddingRight))
+      .toBe('360px');
+  });
+
+  test('opens independent body dialogs using the default stack', async ({ page }) => {
+    await gotoPage(page, 'modos');
+    const open = page.locator('[data-action="open-stack-dialog"]');
+    await open.click();
+    await expect(page.getByRole('dialog', { name: 'body-dialog' })).toHaveCount(1);
+    // The open dialog blocks the backdrop. Reopen from within the app's event handler.
+    await open.dispatchEvent('click');
+    const dialogs = page.getByRole('dialog', { name: 'body-dialog' });
+    await expect(dialogs).toHaveCount(2);
+    await expect(dialogs.last().getByRole('tablist')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialogs).toHaveCount(1);
+  });
+
   test('the guide example matches the generated code', async ({ page }) => {
     await gotoPage(page, 'playground');
     await page.locator('[data-edit="body-right"]').click();
@@ -162,6 +275,7 @@ test.describe('Modos e animação', () => {
         '      },',
         '    },',
         '  },',
+        '  dialog: true,',
         '});',
       ].join('\n'),
     );
@@ -531,6 +645,166 @@ test.describe('Erros', () => {
 test.describe('Playground', () => {
   const code = (page: Page) => page.locator('demo-example[data-example="playground"] pre code');
 
+  test('centers a dialog in the viewport and closes it with Escape', async ({ page }) => {
+    await gotoPage(page, 'playground');
+    await page.locator('[data-field="mode"]').selectOption('dialog');
+    await page.locator('[data-field="target"]').selectOption('esquerdo');
+    await page.getByRole('checkbox', { name: 'closeWhenEmpty', exact: true }).check();
+    const open = page.locator('[data-action="open"]');
+    await open.click();
+
+    const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toBeFocused();
+    const bounds = (await dialog.boundingBox())!;
+    const viewport = page.viewportSize()!;
+    expect(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2)).toBeLessThan(2);
+    expect(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2)).toBeLessThan(2);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+
+  test('edits dialog positioning and generates matching options while keeping the open tab', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'playground');
+    await page.locator('[data-field="mode"]').selectOption('dialogo-demo');
+    await page.locator('[data-field="target"]').selectOption('esquerdo');
+    await page.locator('[data-field="backdrop"]').selectOption('off');
+    await page.locator('[data-action="open"]').click();
+    const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+    await expect(dialog.getByRole('tab')).toHaveCount(1);
+
+    await page.locator('[data-field="positionViewport"]').uncheck();
+    await page.locator('[data-field="positionHorizontal"]').selectOption('right');
+    await page.locator('[data-field="positionVertical"]').selectOption('bottom');
+    await page.locator('[data-field="positionMargin"]').fill('12px 20px');
+    await page.locator('[data-field="positionHeight"]').fill('160px');
+    await page.locator('[data-field="label"]').fill('Detalhes');
+    const edited = page.getByRole('dialog', { name: 'Detalhes' });
+    await expect(edited.getByRole('tab')).toHaveCount(1);
+    const area = (await page.locator('.pg-row').first().boundingBox())!;
+    const panel = (await edited.boundingBox())!;
+    expect(panel.height).toBe(160);
+    expect(area.x + area.width - panel.x - panel.width).toBeCloseTo(21);
+    expect(area.y + area.height - panel.y - panel.height).toBeCloseTo(13);
+
+    for (const line of [
+      "'dialogo-demo': {",
+      'maxTabs: 1',
+      "mode: 'dialogo-demo'",
+      'position: {',
+      'viewport: false',
+      "horizontal: 'right'",
+      "vertical: 'bottom'",
+      "margin: '12px 20px'",
+      "height: '160px'",
+      "label: 'Detalhes'",
+      'backdrop: false',
+    ]) {
+      await expect(code(page)).toContainText(line);
+    }
+  });
+
+  for (const engine of ['css', 'keyframes']) {
+    test(`fades the backdrop with ${engine} timing and pulses only the panel`, async ({ page }) => {
+      await gotoPage(page, 'playground');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await field('mode').selectOption('dialog');
+      await field('target').selectOption('esquerdo');
+      await field('animation').check();
+      await field('engine').selectOption(engine);
+      await field('show-preset').selectOption('scale');
+      await field('hide-preset').selectOption('fade');
+      for (const phase of ['show', 'hide']) {
+        await field(`${phase}-duration`).fill('500');
+        await field(`${phase}-delay`).fill('70');
+      }
+      await field('attentionEnabled').check();
+      await field('attention-duration').fill('350');
+      await page.locator('[data-action="open"]').click();
+      const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+      const backdrop = page.locator('.split-container-backdrop--visible');
+      const timing = (el: Element) => {
+        const effect = el.getAnimations()[0]?.effect as KeyframeEffect | undefined;
+        return effect
+          ? {
+              delay: effect.getTiming().delay,
+              duration: effect.getTiming().duration,
+              opacity: effect.getKeyframes().map((frame) => Number(frame['opacity'])),
+            }
+          : null;
+      };
+      await expect
+        .poll(() => backdrop.evaluate(timing))
+        .toEqual({
+          delay: 70,
+          duration: 500,
+          opacity: [0, 1],
+        });
+      await expect(dialog).not.toHaveClass(/split-animating/);
+
+      await page.mouse.click(8, 8);
+      await expect.poll(() => dialog.evaluate((el) => el.getAnimations().length)).toBe(1);
+      expect(await backdrop.evaluate((el) => el.getAnimations().length)).toBe(0);
+      await expect(dialog).toBeVisible();
+      await expect(dialog).not.toHaveClass(/split-animating/);
+
+      await page.keyboard.press('Escape');
+      await expect
+        .poll(() => backdrop.evaluate(timing))
+        .toEqual({
+          delay: 70,
+          duration: 500,
+          opacity: [1, 0],
+        });
+      await expect(backdrop).toBeHidden();
+    });
+  }
+
+  test('accumulates the body push for stacked panels and restores it when an older one closes', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'playground');
+    const field = (name: string) => page.locator(`[data-field="${name}"]`);
+    await page.locator('[data-edit="body-right"]').click();
+    await field('mode').selectOption('push');
+    await field('size').fill('160px');
+    await field('stackEnabled').check();
+    await field('openPreference').selectOption('painel');
+    await field('target').selectOption('body-right');
+    await page.locator('[data-action="open"]').click();
+    await page.locator('[data-action="open"]').click();
+    await expect(container(page, 'body-right')).toHaveCount(2);
+    const padding = () => page.locator('body').evaluate((el) => getComputedStyle(el).paddingRight);
+    await expect.poll(padding).toBe('320px');
+    await container(page, 'body-right').first().locator('.split-close-all-button').click();
+    await expect(container(page, 'body-right')).toHaveCount(1);
+    await expect.poll(padding).toBe('160px');
+  });
+
+  test('a click-through backdrop closes immediately and the outside control receives the click', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'playground');
+    const field = (name: string) => page.locator(`[data-field="${name}"]`);
+    await field('mode').selectOption('dialog');
+    await field('target').selectOption('esquerdo');
+    await field('backdrop').selectOption('custom');
+    await field('backdrop-blockOutsideClick').selectOption('false');
+    await field('backdrop-closeOnOutsideClick').selectOption('true');
+    await page.locator('[data-action="open"]').click();
+    const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+    await expect(dialog).toBeVisible();
+    const backdrop = page.locator('.split-container-backdrop--visible');
+    expect(await backdrop.evaluate((el) => el.getAnimations().length)).toBe(0);
+    await field('label').click();
+    await expect(field('label')).toBeFocused();
+    await expect(dialog).toBeHidden();
+    await expect(backdrop).toBeHidden();
+  });
+
   test('each container option changes the selected container and the generated code', async ({
     page,
   }) => {
@@ -539,7 +813,7 @@ test.describe('Playground', () => {
     await page.locator('[data-field="label"]').fill('Meu painel');
     await expect(code(page)).toContainText("label: 'Meu painel'");
     await page.locator('[data-field="maxTabs"]').fill('2');
-    await expect(code(page)).toContainText('maxTabs: 2');
+    await expect(code(page)).toContainText('max: 2');
     await page.locator('[data-field="onFull"]').selectOption('replace-oldest');
     await expect(code(page)).toContainText("onFull: 'replace-oldest'");
     await page.locator('[data-field="onReject"]').selectOption('cancel');

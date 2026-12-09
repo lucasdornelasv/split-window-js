@@ -95,6 +95,10 @@ export class FakeSplitEngine<TContent = unknown, THost = unknown> implements Spl
     if (c) c.mounted = false;
   }
 
+  movePanel(panel: ContainerState<THost>): void {
+    this.record('movePanel', panel.key);
+  }
+
   setContainerOpen(container: ContainerState<THost>, open: boolean): void {
     this.record('setContainerOpen', container.key, { value: open });
     const c = this.containers.get(container.key);

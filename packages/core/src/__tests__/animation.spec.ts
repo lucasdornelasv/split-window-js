@@ -126,6 +126,20 @@ describe('animation engines', () => {
       respectReducedMotion: true,
     });
     expect(phases.hide).toMatchObject({ preset: 'scale', scale: 1.1, origin: 'top' });
+    expect(resolveAnimation(true, target).attention).toBeUndefined();
+    const attention = mergeAnimation(
+      { attention: { delay: 20 } },
+      { preset: 'fade', duration: 350 },
+    );
+    expect(resolveAnimation(attention, target).attention).toMatchObject({
+      preset: 'pulse',
+      origin: 'center',
+      duration: 350,
+      delay: 20,
+    });
+    expect(() => validateAnimation('animation', { attention: { duration: -1 } })).toThrow(
+      'animation.attention.duration',
+    );
     expect(resolveAnimation(true, target).hide).toMatchObject({ preset: 'slide', origin: 'right' });
     expect(resolveAnimation('scale', target).show.origin).toBe('center');
     expect(resolveAnimation({ origin: 'center', distance: 40 }, target).show).toMatchObject({

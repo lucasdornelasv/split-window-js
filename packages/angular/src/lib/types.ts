@@ -13,7 +13,12 @@ import type { SplitActiveWindow } from './active-window/split-active-window';
 import type { SplitAnimationInput } from './animation/animation-engine';
 import type { SplitWindowController } from './controller/split-window-controller';
 import type { AngularSplitEngine } from './engine/angular-split-engine';
-import type { SplitClassInput, SplitModeInput, SplitModeSettings } from './modes/container-mode';
+import type {
+  SplitClassInput,
+  SplitContainerPosition,
+  SplitModeInput,
+  SplitModeSettings,
+} from './modes/container-mode';
 import type { SplitAnimationEngineEntry } from './tokens';
 
 /** What `open()` accepts. */
@@ -45,11 +50,14 @@ export interface SplitAngularTabOptions {
 /** Display options of a container, resolved by the Angular engine. */
 export interface SplitContainerDisplayOptions {
   /**
-   * Display mode: `'inline'` (default of custom containers), `'push'`, `'overlay'` (default
+   * Display mode: `'inline'` (default of custom containers), `'push'`, `'dialog'`,
+   * `'overlay'` (default
    * of body containers), a mode registered in `provideSplitWindows({ modes })`, an object,
    * a class extending `SplitContainerMode`, an instance or a function.
    */
   mode?: SplitModeInput;
+  /** Positioning of the dialog layout. */
+  position?: SplitContainerPosition;
   /** Open/close animation. Default: off (or `containerDefaults.animation`). */
   animation?: SplitAnimationInput;
   /** Classes of the host (the app element, or the fixed host of a body container). */
@@ -84,8 +92,7 @@ export interface SplitBodyContainersConfig extends Omit<
 export type SplitExpandOptions = CoreExpandOptions<HTMLElement>;
 
 /**
- * Container options that `containerDefaults` pre-configures: copied into the options of
- * each container when it is registered, below its own options.
+ * Behavior options that `containerDefaults` can supply before mode and local overrides.
  */
 export type SplitContainerBehaviorDefaults = Pick<
   CoreContainerOptions<HTMLElement>,
@@ -96,18 +103,14 @@ export type SplitContainerBehaviorDefaults = Pick<
  * Global defaults of the containers:
  * - display (`mode` and its settings): overridden by the mode and by the container;
  * - behavior (`maxTabs`, `onFull`, `onReject`, `closeWhenEmpty`, `closedDropZone`,
- *   `expand`): pre-configured on each container when it is registered, overridden by its
- *   own options.
+ *   `expand`): applied below mode and local options.
  */
 export interface SplitContainerDefaults extends SplitModeSettings, SplitContainerBehaviorDefaults {
   mode?: SplitModeInput;
 }
 
-/** Defaults of body containers: also `backdrop`. */
-export interface SplitBodyContainerDefaults extends SplitContainerDefaults {
-  /** Blocks the page behind the container while it is open. */
-  backdrop?: boolean;
-}
+/** Defaults specific to body containers. */
+export type SplitBodyContainerDefaults = SplitContainerDefaults;
 
 /** `containerDefaults` of `provideSplitWindows()`: for every container, then per kind. */
 export interface SplitContainerDefaultsConfig extends SplitContainerDefaults {
@@ -134,7 +137,7 @@ export interface SplitWindowAngularConfig extends Omit<SplitWindowConfigInput, '
   labels?: SplitLabelsInput;
   /**
    * Body containers enabled when the registry is created, without a `provideAppInitializer`:
-   * `true` is `useBodyContainers()` (only `body-right`, as the default); an object enables
+   * `true` enables `body-right` as default and `body-dialog`; an object enables
    * the sides given (`{ left: true, right: { size: '30vw' }, default: 'right' }`). A later
    * `useBodyContainers()` call replaces it.
    */

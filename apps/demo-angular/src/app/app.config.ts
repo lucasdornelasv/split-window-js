@@ -4,6 +4,7 @@ import { provideSplitWindows } from '@split-window/angular';
 import { CssSplitAnimationEngine } from '@split-window/css-animation';
 import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';
 import { routes } from './app.routes';
+import { DEMO_DIALOG_MODE } from './shared/dialog-mode';
 import { POP_CSS_PRESET, POP_KEYFRAMES_PRESET } from './shared/pop-preset';
 
 export const appConfig: ApplicationConfig = {
@@ -11,7 +12,7 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withHashLocation()),
     provideSplitWindows({
-      // Minimal configuration: only body-right, no tab limit, as the default container.
+      // Minimal configuration: body-right as the default container and body-dialog for dialogs.
       bodyContainers: true,
       // Animation engines by name; an animated container without `engine` uses the first.
       // Both get a preset of their own, "pop", picked like the built-in ones.
@@ -19,8 +20,9 @@ export const appConfig: ApplicationConfig = {
         css: new CssSplitAnimationEngine().addPreset('pop', POP_CSS_PRESET),
         keyframes: new KeyframesSplitAnimationEngine().addPreset('pop', POP_KEYFRAMES_PRESET),
       },
-      // A global mode, used by the "Modos e animação" page as mode: 'drawer'.
+      // Named modes used by the modes page and playground.
       modes: {
+        'dialogo-demo': DEMO_DIALOG_MODE,
         drawer: {
           extends: 'overlay',
           size: '300px',

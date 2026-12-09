@@ -62,8 +62,6 @@ export interface CssSplitAnimationPreset {
   /** CSS variables set on the shell during the transition, fixed or from the context. */
   variables?:
     Record<string, string> | ((ctx: SplitAnimationContext<HTMLElement>) => Record<string, string>);
-  /** Preset of the backdrop (a built-in one or another added preset). Default: `fade`. */
-  backdrop?: SplitAnimationPreset;
   /**
    * Animates the host size and the page padding with inline transitions, like `slide`.
    * Default: `false`: they change at once, at the start of a show and at the end of a hide.
@@ -129,7 +127,7 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
       throw new SplitInvalidOptionError(`presets.${name}${key}`, value, expected);
     };
     if (typeof preset !== 'object' || preset === null) fail('', preset, 'objeto de preset');
-    const { styles, variables, backdrop, sizes } = preset;
+    const { styles, variables, sizes } = preset;
     if (styles !== undefined && typeof styles !== 'string') fail('.styles', styles, 'texto CSS');
     if (
       variables !== undefined &&
@@ -138,31 +136,29 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     ) {
       fail('.variables', variables, 'objeto ou função');
     }
-    if (backdrop !== undefined && (typeof backdrop !== 'string' || backdrop.trim() === '')) {
-      fail('.backdrop', backdrop, 'nome de preset');
-    }
     if (sizes !== undefined && typeof sizes !== 'boolean') fail('.sizes', sizes, 'boolean');
     this.presets.set(name, preset);
     return this;
   }
 
   animate(ctx: SplitAnimationContext<HTMLElement>): Promise<void> | void {
-    const { shell, backdrop } = ctx.elements;
+    const { shell } = ctx.elements;
     const doc = shell.ownerDocument;
     if (this.injectStyles) injectStyles(doc);
     const preset = this.presetOf(ctx.options.preset);
     if (preset?.styles) injectPresetStyles(doc, ctx.options.preset, preset.styles);
-    if (backdrop && ctx.options.preset !== 'none') {
-      const name = this.backdropPreset(ctx);
-      const own = this.presetOf(name);
-      if (own?.styles) injectPresetStyles(doc, name, own.styles);
-    }
     const stash = new SplitStyleStash();
     this.stashes.set(ctx, stash);
     const classes = this.classesFor(ctx);
     const elements = this.stateElements(ctx);
     const flips = this.flipTargets(ctx);
     this.prepare(ctx, stash);
+    if (ctx.phase === 'attention') {
+      stash.addClass(shell, 'split-attention');
+      reflow(shell);
+      ctx.started();
+      return this.waitFor([shell], ctx) ?? undefined;
+    }
     const transition = (property: string) =>
       `${property} ${this.duration(ctx)} ${this.easing(ctx)} ${ctx.options.delay ?? 0}ms`;
 
@@ -212,7 +208,7 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
   /** Elements that receive the state classes. */
   protected stateElements(ctx: SplitAnimationContext<HTMLElement>): HTMLElement[] {
     const { shell, backdrop } = ctx.elements;
-    return backdrop ? [shell, backdrop] : [shell];
+    return backdrop && ctx.phase !== 'attention' ? [shell, backdrop] : [shell];
   }
 
   /** Sets the preset attribute and the CSS variables the presets (and your CSS) read. */
@@ -220,9 +216,9 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     const { shell, backdrop } = ctx.elements;
     const { from, to, options, phase } = ctx;
     stash.setAttribute(shell, 'data-split-animation', options.preset);
-    if (backdrop && options.preset !== 'none') {
-      stash.setAttribute(backdrop, 'data-split-animation', this.backdropPreset(ctx));
-    }
+    const fadeBackdrop =
+      backdrop && phase !== 'attention' && options.preset !== 'none' ? backdrop : null;
+    if (fadeBackdrop) stash.setAttribute(fadeBackdrop, 'data-split-animation', 'fade');
     stash.set(shell, '--split-slide', slideTransform(options.origin, options.distance));
     stash.set(shell, '--split-scale', `${options.scale}`);
     stash.set(shell, '--split-transform-origin', scaleTransformOrigin(options.origin));
@@ -230,19 +226,26 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     const variables =
       typeof preset?.variables === 'function' ? preset.variables(ctx) : preset?.variables;
     for (const [name, value] of Object.entries(variables ?? {})) stash.set(shell, name, value);
-    if (options.duration !== undefined) {
-      stash.set(shell, '--split-animation-duration', `${options.duration}ms`);
-      if (backdrop) stash.set(backdrop, '--split-animation-duration', `${options.duration}ms`);
-    }
-    if (options.easing !== undefined) {
-      const easing = this.translateEasing(options.easing, ctx);
-      for (const el of backdrop ? [shell, backdrop] : [shell]) {
-        stash.set(el, '--split-animation-easing', easing);
-        stash.set(el, '--split-animation-easing-hide', easing);
-      }
-    }
+    const duration = this.duration(ctx);
+    stash.set(shell, '--split-animation-duration', duration);
     if (options.delay !== undefined)
       stash.set(shell, '--split-animation-delay', `${options.delay}ms`);
+    if (options.easing !== undefined) {
+      const easing = this.translateEasing(options.easing, ctx);
+      stash.set(shell, '--split-animation-easing', easing);
+      stash.set(shell, '--split-animation-easing-hide', easing);
+    }
+    if (fadeBackdrop) {
+      stash.set(fadeBackdrop, '--split-animation-duration', duration);
+      stash.set(
+        fadeBackdrop,
+        '--split-animation-delay',
+        cssVar(shell, '--split-animation-delay') || '0ms',
+      );
+      const easing = this.easing(ctx);
+      stash.set(fadeBackdrop, '--split-animation-easing', easing);
+      stash.set(fadeBackdrop, '--split-animation-easing-hide', easing);
+    }
     const offsetX = from.rect.x - to.rect.x;
     const offsetY = from.rect.y - to.rect.y;
     stash.set(shell, '--split-from-x', `${phase === 'show' ? offsetX : 0}px`);
@@ -277,11 +280,6 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     );
   }
 
-  /** Preset of the backdrop: `fade`, or the one the added preset of the phase names. */
-  protected backdropPreset(ctx: SplitAnimationContext<HTMLElement>): SplitAnimationPreset {
-    return this.presets.get(ctx.options.preset)?.backdrop ?? 'fade';
-  }
-
   /**
    * Translates an easing to CSS (`cubicBezier([0.2, 0, 0, 1])` → `cubic-bezier(0.2, 0, 0, 1)`,
    * springs to a sampled `linear()`). Override it to support easings of your own type.
@@ -298,7 +296,7 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
    * `collapse`, the reveal of the panel (`collapseReveal`), in step with them.
    */
   protected flipTargets(ctx: SplitAnimationContext<HTMLElement>): SplitCssFlipTarget[] {
-    if (!this.animatesSizes(ctx)) return [];
+    if (ctx.phase === 'attention' || !this.animatesSizes(ctx)) return [];
     const targets: SplitCssFlipTarget[] = [];
     const { from, to, properties, elements } = ctx;
     if (properties.host && from.hostSize !== null && to.hostSize !== null) {

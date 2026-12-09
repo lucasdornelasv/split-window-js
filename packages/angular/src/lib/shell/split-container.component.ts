@@ -33,7 +33,8 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
   styles: [SPLIT_WINDOW_STYLES],
   host: {
     tabindex: '-1',
-    '[attr.data-container-key]': 'containerKey()',
+    '[attr.data-container-key]': 'view()?.container?.containerKey ?? containerKey()',
+    '[attr.data-panel-key]': 'view()?.container?.panelKey ?? null',
     '[class.split-container--empty]': '!view()?.tabs?.length',
     '[class.split-drop-target]': 'highlight()',
     '(keydown)': 'onKeydown($event)',
@@ -77,7 +78,7 @@ export class SplitContainerComponent implements OnInit {
   }));
 
   readonly enterPredicate = (drag: CdkDrag<SplitWindowRef>): boolean =>
-    drag.data.containerKey !== this.containerKey() &&
+    drag.data.panelKey !== this.view()?.container.panelKey &&
     this.controller.canDrop(drag.data, this.containerKey());
 
   ngOnInit(): void {
@@ -85,7 +86,11 @@ export class SplitContainerComponent implements OnInit {
     const { controller, engine } = this;
     this.refresh();
     const subscription = controller.changes.pipe(filter((k) => k === key)).subscribe(() => {
-      if (!this.frozen) this.refresh();
+      if (!this.frozen) {
+        this.refresh();
+        const view = this.view();
+        if (view) engine.syncContentAccessibility(key, view.showTabs !== false, view.tabs);
+      }
       const container = controller.registry._get(key);
       if (container) engine.applyContainerOptions(container);
     });
@@ -106,10 +111,19 @@ export class SplitContainerComponent implements OnInit {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     const view = this.view();
     const expand = view?.container.options.expand;
-    if (!view?.container.expanded || (expand && expand.restoreOnEscape === false)) return;
+    if (!view) return;
+    if (view.container.expanded) {
+      if (expand && expand.restoreOnEscape === false) return;
+      event.preventDefault();
+      this.controller.restoreContainer(view.key);
+      this.host.nativeElement.focus({ preventScroll: true });
+      return;
+    }
+    if (this.engine.resolvedMode(view.key)?.layout !== 'dialog') return;
+    const tab = view.tabs.find((item) => item.active);
+    if (!tab?.closable) return;
     event.preventDefault();
-    this.controller.restoreContainer(view.key);
-    this.host.nativeElement.focus({ preventScroll: true });
+    void tab.ref.dismiss('escape');
   }
 
   /**

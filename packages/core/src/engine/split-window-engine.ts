@@ -46,6 +46,8 @@ export interface SplitWindowEngine<TContent = unknown, THost = unknown, TAdapter
   attach(tab: TabHandle, container: ContainerState<THost>, index: number): void;
   /** Moves a tab to another container without destroying it. */
   move(tab: TabHandle, to: ContainerState<THost>, index: number): void;
+  /** Rehomes an already mounted panel, keeping its rendered contents. */
+  movePanel?(panel: ContainerState<THost>): void;
   activate(tab: TabHandle): void;
   deactivate(tab: TabHandle): void;
   /**

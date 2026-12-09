@@ -33,7 +33,7 @@ export class SplitContainerDirective implements OnInit, OnChanges, OnDestroy {
   readonly splitContainer = input.required<string>();
   /** Makes this container the default one. */
   readonly splitContainerDefault = input(false, { transform: booleanAttribute });
-  /** Options read on registration. */
+  /** Options applied on registration and when the input changes. */
   readonly splitContainerOptions = input<SplitContainerOptions | undefined>(undefined);
 
   private registeredKey: string | null = null;
@@ -47,8 +47,11 @@ export class SplitContainerDirective implements OnInit, OnChanges, OnDestroy {
     if (changes['splitContainer'] && this.splitContainer() !== this.registeredKey) {
       this.unregister();
       this.register();
-    } else if (changes['splitContainerDefault']) {
-      this.applyDefault();
+    } else {
+      if (changes['splitContainerOptions']) {
+        this.registry.updateContainerOptions(this.registeredKey, this.splitContainerOptions());
+      }
+      if (changes['splitContainerDefault']) this.applyDefault();
     }
   }
 

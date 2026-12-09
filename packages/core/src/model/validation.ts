@@ -60,6 +60,13 @@ export function validateWindowOptions(options: SplitWindowOptions | undefined): 
   if (options === undefined) return;
   if (options === null || typeof options !== 'object') fail('options', options, 'objeto');
   if (options.containerKey !== undefined) validateContainerKey(options.containerKey);
+  if (options.panelKey !== undefined) validateContainerKey(options.panelKey, 'panelKey');
+  if (options.openMode !== undefined && !['auto', 'tab', 'painel'].includes(options.openMode)) {
+    fail('openMode', options.openMode, 'auto | tab | painel');
+  }
+  if (options.panelKey !== undefined && options.openMode === 'painel') {
+    fail('panelKey', options.panelKey, 'ausente ao criar um painel');
+  }
   optionalString('title', options.title);
   optionalString('groupKey', options.groupKey);
   optionalBoolean('activate', options.activate);
@@ -109,6 +116,40 @@ export function validateContainerOptions(
   if (onReject !== undefined && typeof onReject !== 'function' && !REJECT.includes(onReject)) {
     fail(p('onReject'), onReject, `${REJECT.join(' | ')} ou função`);
   }
+  optionalString(p('name'), options.name);
+  if (options.openPreference !== undefined && !['tab', 'painel'].includes(options.openPreference)) {
+    fail(p('openPreference'), options.openPreference, 'tab | painel');
+  }
+  for (const key of ['tabs', 'stack'] as const) {
+    const config = options[key];
+    if (config === undefined) continue;
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      fail(p(key), config, 'objeto de opções');
+    }
+    optionalBoolean(p(`${key}.enabled`), config.enabled);
+    optionalFunction(p(`${key}.canOpen`), config.canOpen);
+    if (
+      config.max !== undefined &&
+      typeof config.max !== 'function' &&
+      (!Number.isInteger(config.max) || config.max < 1)
+    ) {
+      fail(p(`${key}.max`), config.max, 'inteiro maior que zero ou função');
+    }
+    const overflow = key === 'tabs' ? OVERFLOW : ['reject'];
+    if (
+      config.onFull !== undefined &&
+      typeof config.onFull !== 'function' &&
+      !overflow.includes(config.onFull)
+    )
+      fail(p(`${key}.onFull`), config.onFull, 'estratégia ou função');
+    if (
+      config.onReject !== undefined &&
+      typeof config.onReject !== 'function' &&
+      !REJECT.includes(config.onReject)
+    )
+      fail(p(`${key}.onReject`), config.onReject, 'estratégia ou função');
+  }
+  optionalBoolean(p('tabs.showWhenMultiple'), options.tabs?.showWhenMultiple);
   optionalBoolean(p('closeWhenEmpty'), options.closeWhenEmpty);
   optionalString(p('label'), options.label);
   if (closedDropZone !== undefined) {
@@ -140,5 +181,18 @@ export function validateContainerOptions(
     if (!ok) fail(p('mode'), mode, 'nome de modo, objeto, classe ou função');
   }
   validateAnimation(p('animation'), animation);
-  optionalBoolean(p('backdrop'), all.backdrop);
+  const { backdrop } = all;
+  if (backdrop !== undefined && typeof backdrop !== 'boolean') {
+    if (typeof backdrop !== 'object' || backdrop === null || Array.isArray(backdrop)) {
+      fail(p('backdrop'), backdrop, 'boolean ou objeto de opções');
+    }
+    for (const key of [
+      'viewport',
+      'visible',
+      'blockOutsideClick',
+      'closeOnOutsideClick',
+    ] as const) {
+      optionalBoolean(p(`backdrop.${key}`), backdrop[key]);
+    }
+  }
 }

@@ -4,6 +4,7 @@ import {
   type SplitAbortSignal,
   type SplitAnimationContext,
   type SplitAnimationEngine,
+  type SplitAnimationPhase,
 } from '../animation/animation-engine.js';
 import type { SplitWindowController } from '../controller/split-window-controller.js';
 import type { SplitWindowRef } from '../controller/split-window-ref.js';
@@ -11,10 +12,12 @@ import type { ContainerState, TabState } from '../model/types.js';
 import { isPromiseLike } from '../utils/promise.js';
 import type { SplitWindowEngine, TabHandle } from './split-window-engine.js';
 
-/** A show/hide transition of a container. */
+/** An opening, closing or attention animation of a container. */
 export interface SplitContainerTransitionEvent {
   key: string;
-  phase: 'show' | 'hide';
+  panelKey?: string;
+  containerKey?: string;
+  phase: SplitAnimationPhase;
   /** `running` follows `started()` and each `progress()` of the animation engine. */
   state: 'start' | 'running' | 'done' | 'cancelled';
   progress?: number;
@@ -49,7 +52,7 @@ class SplitAbortController implements SplitAbortSignal {
 }
 
 interface RunningTransition<THost, TElement> {
-  phase: 'show' | 'hide';
+  phase: SplitAnimationPhase;
   container: ContainerState<THost>;
   signal: SplitAbortController;
   engine: SplitAnimationEngine<TElement> | null;
@@ -165,7 +168,7 @@ export abstract class BaseSplitWindowEngine<
     this.destroyTab(handle);
   }
 
-  /** Whether a container is running a show or hide transition. */
+  /** Whether the container is running an animation. */
   isTransitioning(key: string): boolean {
     return this.running.has(key);
   }
@@ -176,12 +179,28 @@ export abstract class BaseSplitWindowEngine<
     this.flushDeferred(key);
   }
 
+  /** Plays attention without changing the open state or interrupting show/hide. */
+  protected requestAttention(container: ContainerState<THost>): void {
+    const running = this.running.get(container.key);
+    if (!container.open || !this.isEntered(container) || (running && running.phase !== 'attention'))
+      return;
+    const plan = this.attentionPlan(container);
+    if (!plan?.engine) return;
+    this.completeTransition(container.key, true);
+    void this.runTransition(container, 'attention', plan);
+  }
+
+  /** Engine and measured context for the optional attention animation. */
+  protected attentionPlan(_container: ContainerState<THost>): SplitTransitionPlan<TElement> | null {
+    return null;
+  }
+
   private runTransition(
     container: ContainerState<THost>,
-    phase: 'show' | 'hide',
+    phase: SplitAnimationPhase,
+    plan = phase === 'attention' ? null : this.transitionPlan(container, phase),
   ): void | Promise<void> {
     const key = container.key;
-    const plan = this.transitionPlan(container, phase);
     const reducedMotion = this.prefersReducedMotion();
     let engine = plan?.engine ?? null;
     // Reduced motion: the noop engine still goes through every step, synchronously.
@@ -196,7 +215,7 @@ export abstract class BaseSplitWindowEngine<
       ctx: null,
     };
     this.running.set(key, run);
-    this.emit(key, phase, 'start');
+    this.emit(container, phase, 'start');
     if (!engine || !plan) {
       this.completeTransition(key, false);
       return;
@@ -210,10 +229,10 @@ export abstract class BaseSplitWindowEngine<
       started: () => {
         if (this.running.get(key) !== run) return;
         this.setAnimating(container, true);
-        this.emit(key, phase, 'running');
+        this.emit(container, phase, 'running');
       },
       progress: (value: number) => {
-        if (this.running.get(key) === run) this.emit(key, phase, 'running', value);
+        if (this.running.get(key) === run) this.emit(container, phase, 'running', value);
       },
     };
     run.ctx = ctx;
@@ -252,10 +271,10 @@ export abstract class BaseSplitWindowEngine<
       this.setLeaving(run.container, false);
       this.flushDeferred(key);
       this.afterHidden(run.container);
-    } else {
+    } else if (run.phase === 'show') {
       this.afterShown(run.container);
     }
-    this.emit(key, run.phase, cancelled ? 'cancelled' : 'done');
+    this.emit(run.container, run.phase, cancelled ? 'cancelled' : 'done');
   }
 
   private flushDeferred(key: string): void {
@@ -269,14 +288,21 @@ export abstract class BaseSplitWindowEngine<
   }
 
   private emit(
-    key: string,
-    phase: 'show' | 'hide',
+    container: ContainerState<THost>,
+    phase: SplitAnimationPhase,
     state: SplitContainerTransitionEvent['state'],
     progress?: number,
   ): void {
-    this.transitionsSubject.next(
-      progress === undefined ? { key, phase, state } : { key, phase, state, progress },
-    );
+    this.transitionsSubject.next({
+      key: container.key,
+      ...(container.panelKey && {
+        panelKey: container.panelKey,
+        containerKey: container.containerKey,
+      }),
+      phase,
+      state,
+      ...(progress !== undefined && { progress }),
+    });
   }
 
   // ------------------------------------------------------------ transition hooks (adapter)

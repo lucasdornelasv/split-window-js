@@ -8,6 +8,7 @@ import {
   type ContainerState,
   type SplitAnimationInput as CoreAnimationInput,
   type SplitAnimationPhases,
+  type SplitBackdropOptions,
   type SplitBodySide,
   type SplitContainerLayout,
 } from '@split-window/core';
@@ -17,21 +18,31 @@ import type { SplitContainerDefaults } from '../types';
 import {
   SplitContainerMode,
   DefinedSplitContainerMode,
+  DialogSplitContainerMode,
   InlineSplitContainerMode,
   OverlaySplitContainerMode,
   PushSplitContainerMode,
   mergeModeSettings,
   pickModeSettings,
+  type SplitContainerPosition,
   type SplitModeDefinition,
   type SplitModeInput,
   type SplitModeResolveContext,
+  type SplitModeSettings,
 } from './container-mode';
+
+interface SelectedMode {
+  mode: SplitContainerMode;
+  settings: SplitModeSettings;
+}
 
 /** Everything the engine needs to render a container in its mode. */
 export interface SplitResolvedMode {
   readonly mode: SplitContainerMode;
   readonly kind: 'custom' | 'body';
   readonly layout: SplitContainerLayout;
+  readonly position: SplitContainerPosition;
+  readonly backdrop: Required<SplitBackdropOptions> | null;
   readonly side: SplitBodySide;
   readonly size: string | null;
   readonly pushTarget: HTMLElement | string | null;
@@ -68,11 +79,13 @@ export class SplitModeResolver {
       Object.entries(record),
     ),
   );
+  private readonly selections = new WeakMap<object, SelectedMode>();
   private readonly instances = new Map<Type<unknown>, unknown>();
   private readonly builtins: Record<SplitContainerLayout, SplitContainerMode> = {
     inline: new InlineSplitContainerMode(),
     push: new PushSplitContainerMode(),
     overlay: new OverlaySplitContainerMode(),
+    dialog: new DialogSplitContainerMode(),
   };
 
   /** Names that `mode` accepts. */
@@ -102,40 +115,64 @@ export class SplitModeResolver {
     }
   }
 
-  /** Resolves the mode, settings and animation of a container. */
-  resolve(container: ContainerState<HTMLElement>): SplitResolvedMode {
-    const options = container.options as Record<string, unknown>;
-    const kind = container.kind;
-    const ctx: SplitModeResolveContext = {
-      key: container.key,
-      kind,
-      side: container.side,
-      options,
-    };
+  /** Resolves the mode before the registry applies its behavior defaults. */
+  select(ctx: SplitModeResolveContext): SelectedMode {
+    const { kind, options } = ctx;
     const defaults: SplitContainerDefaults = mergeDefaults(this.defaults, this.defaults[kind]);
     const input =
       (options['mode'] as SplitModeInput | undefined) ??
       defaults.mode ??
       (kind === 'body' ? 'overlay' : 'inline');
     const mode = this.resolveMode(input, ctx, new Set());
+    if (kind === 'body' && mode.layout === 'inline') this.inlineOnBody(`${ctx.key}.mode`);
+    return { mode, settings: mode.settings() };
+  }
+
+  remember(options: object, selection: SelectedMode): void {
+    this.selections.set(options, selection);
+  }
+
+  /** Resolves settings and animation for the mode selected by the registry. */
+  resolve(container: ContainerState<HTMLElement>): SplitResolvedMode {
+    const options = container.options as Record<string, unknown>;
+    const { kind, side: bodySide } = container;
+    const key = container.containerKey ?? container.key;
+    const selected =
+      this.selections.get(options) ?? this.select({ key, kind, side: bodySide, options });
+    const { mode } = selected;
     const layout = mode.layout;
-    if (kind === 'body' && layout === 'inline') this.inlineOnBody(`${container.key}.mode`);
+    const defaults = mergeDefaults(this.defaults, this.defaults[kind]);
     const settings = mergeModeSettings(
       pickModeSettings(defaults),
-      mode.settings(),
+      selected.settings,
       pickModeSettings(options),
     );
-    const side: SplitBodySide = kind === 'body' ? container.side! : (settings.side ?? 'right');
+    const side: SplitBodySide = bodySide ?? settings.side ?? 'right';
     let size: string | null = settings.size ?? null;
-    if (kind === 'body' || layout === 'overlay') size ??= this.config.bodySize;
+    if (kind === 'body' || layout === 'overlay' || layout === 'dialog')
+      size ??= this.config.bodySize;
     if (layout === 'inline' && kind === 'custom') size = null;
     const animationInput = settings.animation as CoreAnimationInput<HTMLElement> | undefined;
     const animation = normalizeAnimation(animationInput);
     const phases = resolveAnimation(animationInput, { layout, kind, side });
+    const input = settings.backdrop ?? layout === 'dialog';
+    const backdrop =
+      input === false
+        ? null
+        : {
+            viewport:
+              kind === 'body' || (layout === 'dialog' && settings.position?.viewport !== false),
+            visible: true,
+            blockOutsideClick: true,
+            closeOnOutsideClick: false,
+            ...(input === true ? {} : input),
+          };
     return {
       mode,
       kind,
       layout,
+      position: settings.position ?? {},
+      backdrop,
       side,
       size,
       pushTarget: settings.pushTarget ?? null,
@@ -218,7 +255,7 @@ export class SplitModeResolver {
     throw new SplitInvalidOptionError(
       option,
       'inline',
-      "'push' ou 'overlay' (inline não vale no body)",
+      "'push', 'overlay' ou 'dialog' (inline não vale no body)",
     );
   }
 }

@@ -27,6 +27,17 @@ export class SplitWindowManager {
   /** The registry singleton: configuration of the containers. */
   readonly registry = inject(SplitContainerRegistry);
 
+  /** Panels transferred between registered containers. */
+  readonly panelMoved = this.controller.panelMoved;
+
+  getPanelKeys(containerKey?: string): string[] {
+    return this.controller.getPanelKeys(containerKey);
+  }
+
+  movePanel(panelKey: string, containerKey: string): boolean {
+    return this.controller.movePanel(panelKey, containerKey);
+  }
+
   /** Any reorder or container change of any tab. */
   readonly tabMoved: Observable<SplitTabMovedEvent> = this.controller.tabMoved;
 
@@ -37,7 +48,10 @@ export class SplitWindowManager {
   readonly containerStateChanged: Observable<SplitContainerStateChange> =
     this.controller.containerStateChanged;
 
-  /** Show/hide transitions of the containers: start, progress, end or cancel. */
+  /** Clicks blocked by a container backdrop. */
+  readonly backdropClick = this.controller.engine.backdropClick;
+
+  /** Show, hide and attention transitions of the containers: start, progress, end or cancel. */
   readonly containerTransitions: Observable<SplitContainerTransitionEvent> =
     this.controller.engine.transitions;
 

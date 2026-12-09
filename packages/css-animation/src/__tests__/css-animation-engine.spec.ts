@@ -204,7 +204,8 @@ const cssDriver: SplitAnimationEngineDriver<HTMLElement> = {
       }
       for (const [property, { from, to }] of inline)
         tracks.push({ element: role, property, from, to });
-      tracks.push(...presetTracks(engine as ObservedCssEngine, role, el, ctx.phase));
+      if (ctx.phase !== 'attention')
+        tracks.push(...presetTracks(engine as ObservedCssEngine, role, el, ctx.phase));
     }
     const timing = tracks.length ? (engine as ObservedCssEngine).timingOf(ctx) : null;
     return { result, tracks, timing };
@@ -352,13 +353,12 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     for (const name of ['a', 'b', 'c']) {
       expect(() => engine.animate(context({ options: { preset: name } }).ctx)).not.toThrow();
     }
-    for (const name of ['slide', 'fade', 'scale', 'collapse', 'none', '', ' ']) {
+    for (const name of ['slide', 'fade', 'scale', 'collapse', 'pulse', 'none', '', ' ']) {
       expect(() => engine.addPreset(name, {}), name).toThrow(/presets/);
     }
     expect(() => engine.addPreset('x', null as never)).toThrow(/presets\.x/);
     expect(() => engine.addPreset('x', { styles: 3 as never })).toThrow(/presets\.x\.styles/);
     expect(() => engine.addPreset('x', { variables: 'a' as never })).toThrow(/variables/);
-    expect(() => engine.addPreset('x', { backdrop: '' })).toThrow(/backdrop/);
     expect(() => engine.addPreset('x', { sizes: 'yes' as never })).toThrow(/sizes/);
   });
 
@@ -377,24 +377,40 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     expect(document.head.lastElementChild?.textContent).toBe('.pop { a: 2 }');
   });
 
-  it('a preset sets its variables (fixed or from the context) and names the backdrop preset', () => {
+  it('a custom preset fades the backdrop with the same duration and delay', () => {
     const engine = new CssSplitAnimationEngine()
-      .addPreset('pop', { variables: { '--pop-scale': '0.5' }, backdrop: 'veil' })
-      .addPreset('veil', { styles: '.veil {}' })
+      .addPreset('pop', { variables: { '--pop-scale': '0.5' } })
       .addPreset('side', { variables: (ctx) => ({ '--from': ctx.side }) });
     const backdrop = document.createElement('div');
-    const pop = context({ options: { preset: 'pop' } });
+    const pop = context({ options: { preset: 'pop', duration: 320, delay: 40 } });
     const popCtx = { ...pop.ctx, elements: { ...pop.ctx.elements, backdrop } };
     void engine.animate(popCtx);
     expect(pop.shell.style.getPropertyValue('--pop-scale')).toBe('0.5');
-    expect(backdrop.getAttribute('data-split-animation')).toBe('veil');
-    expect(document.querySelector(`[${SPLIT_CSS_PRESET_STYLE_ATTRIBUTE}="veil"]`)).not.toBeNull();
+    expect(backdrop.getAttribute('data-split-animation')).toBe('fade');
+    expect(backdrop.style.getPropertyValue('--split-animation-duration')).toBe('320ms');
+    expect(backdrop.style.getPropertyValue('--split-animation-delay')).toBe('40ms');
     engine.cleanup(popCtx);
     expect(pop.shell.style.getPropertyValue('--pop-scale')).toBe('');
 
     const side = context({ side: 'left', options: { preset: 'side' } });
     void engine.animate(side.ctx);
     expect(side.shell.style.getPropertyValue('--from')).toBe('left');
+  });
+
+  it('applies pulse to the shell only on attention', () => {
+    const engine = new CssSplitAnimationEngine();
+    const { ctx, shell } = context({ options: { preset: 'pulse' } });
+    const backdrop = document.createElement('div');
+    const attention = {
+      ...ctx,
+      phase: 'attention' as const,
+      elements: { ...ctx.elements, backdrop },
+    };
+    void engine.animate(attention);
+    expect(shell.classList.contains('split-attention')).toBe(true);
+    expect(backdrop.hasAttribute('data-split-animation')).toBe(false);
+    engine.cleanup(attention);
+    expect(shell.classList.contains('split-attention')).toBe(false);
   });
 
   it('custom classes and classesFor; the backdrop gets the state classes too', () => {

@@ -2,14 +2,14 @@
 
 `provideSplitWindows()` registra o `SplitWindowManager` e o `SplitContainerRegistry`. Os dois não são `providedIn: 'root'`: só existem com o provider, e são criados na primeira injeção. Por isso a aplicação pode injetar só o registry (num `provideAppInitializer`, por exemplo) para configurar os containers em tempo de execução, sem instanciar o manager.
 
-Nenhum container existe por padrão. `provideSplitWindows({ bodyContainers: true })` (ou `registry.useBodyContainers()` sem argumentos) é um atalho para `{ right: true, default: 'right' }`: habilita o painel fixo da borda direita (`body-right`), sem limite de abas, e o define como container padrão. A partir daí, `open()` sem `containerKey` abre nele. Sem padrão explícito, o padrão é o primeiro container configurado.
+Nenhum container existe por padrão. `provideSplitWindows({ bodyContainers: true })` (ou `registry.useBodyContainers()` sem argumentos) é um atalho para `{ right: true, dialog: true, default: 'right' }`: habilita o Container fixo da borda direita (`body-right`) como padrão e o `body-dialog` para diálogos. A partir daí, `open()` sem `containerKey` abre nele. Sem padrão explícito, o padrão é o primeiro container configurado.
 
 ## Exemplo
 
 ```ts
 // app.config.ts
 providers: [
-  // only body-right, no tab limit, as the default container
+  // body-right as the default container and body-dialog for dialogs
   provideSplitWindows({ bodyContainers: true }),
 ]
 
