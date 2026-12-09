@@ -179,14 +179,11 @@ export abstract class BaseSplitWindowEngine<
     this.flushDeferred(key);
   }
 
-  /** Plays attention without changing the open state or interrupting show/hide. */
+  /** Plays attention after the panel enters and lets an active transition finish. */
   protected requestAttention(container: ContainerState<THost>): void {
-    const running = this.running.get(container.key);
-    if (!container.open || !this.isEntered(container) || (running && running.phase !== 'attention'))
-      return;
+    if (!container.open || !this.isEntered(container) || this.running.has(container.key)) return;
     const plan = this.attentionPlan(container);
     if (!plan?.engine) return;
-    this.completeTransition(container.key, true);
     void this.runTransition(container, 'attention', plan);
   }
 

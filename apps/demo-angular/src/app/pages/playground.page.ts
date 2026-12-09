@@ -37,6 +37,8 @@ import {
   isBody,
   isDialog,
   openOptions,
+  phasePreset,
+  phaseUsesOrigin,
   playgroundCode,
   type ContainerConfig,
   type ContainerKey,
@@ -400,6 +402,7 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
             </label>
             @for (phase of phases; track phase) {
               @if (phase !== 'attention' || current().attentionEnabled) {
+                @let preset = phasePreset(selected(), current(), phase);
                 <fieldset class="pg-phase" [attr.data-phase]="phase">
                   <legend>
                     animation.{{ phase }} ({{
@@ -415,7 +418,7 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
                     >
                       @for (p of presets; track p) {
                         <option [value]="p">
-                          {{ p || (phase === 'attention' ? '(pulse)' : '(pelo layout)') }}
+                          {{ p || (phase === 'attention' ? '(pulse)' : '(pelo modo)') }}
                         </option>
                       }
                     </select>
@@ -460,7 +463,7 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
                         (ngModelChange)="patchPhase(phase, { cubic: $event })"
                     /></label>
                   }
-                  @if (movesPanel(phase)) {
+                  @if (phaseUsesOrigin(selected(), current(), phase)) {
                     <label class="demo-field"
                       >origin
                       <select
@@ -472,7 +475,7 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
                           <option [value]="o">
                             {{
                               o ||
-                                (current()[phase].preset === 'scale'
+                                (preset === 'scale' || preset === 'pulse'
                                   ? '(center)'
                                   : '(o lado do container)')
                             }}
@@ -481,7 +484,7 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
                       </select>
                     </label>
                   }
-                  @if (current()[phase].preset !== 'scale' && movesPanel(phase)) {
+                  @if (preset === 'slide') {
                     <label class="demo-field"
                       >distance (slide)
                       <input
@@ -491,9 +494,9 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
                         (ngModelChange)="patchPhase(phase, { distance: $event })"
                     /></label>
                   }
-                  @if (current()[phase].preset === 'scale') {
+                  @if (preset === 'scale') {
                     <label class="demo-field"
-                      >scale (menor que 1 cresce, maior que 1 encolhe)
+                      >scale (1 é o tamanho original)
                       <input
                         type="number"
                         min="0.05"
@@ -851,6 +854,8 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
   readonly presets = PRESETS;
   readonly phases = PHASES;
   readonly origins = ORIGINS;
+  readonly phasePreset = phasePreset;
+  readonly phaseUsesOrigin = phaseUsesOrigin;
   readonly easings = EASINGS;
   readonly onFull = ON_FULL;
   readonly onReject = ON_REJECT;
@@ -935,13 +940,11 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
     return value === '' || value === null || value === undefined ? null : Number(value);
   }
 
-  /** Whether the preset of the phase moves the panel (slide, scale or the layout default). */
-  movesPanel(phase: Phase): boolean {
-    return ['', 'slide', 'scale'].includes(this.current()[phase].preset);
-  }
-
   easingLabel(easing: string, phase: Phase): string {
-    if (easing === '') return phase === 'hide' ? '(padrão: accelerate)' : '(padrão: decelerate)';
+    if (easing === '') {
+      if (phase === 'attention') return '(padrão: easeInOut)';
+      return phase === 'hide' ? '(padrão: accelerate)' : '(padrão: decelerate)';
+    }
     if (easing === 'spring-bouncy') return 'spring({ stiffness: 200, damping: 12 })';
     if (easing === 'spring') return 'spring()';
     if (easing === 'cubic') return 'cubicBezier([...])';

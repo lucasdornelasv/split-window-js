@@ -4,6 +4,7 @@ import {
   SplitAnimationEngine,
   FunctionSplitAnimationEngine,
   defaultAnimationPreset,
+  defaultEasing,
   isAnimationEngine,
   isAnimationEngineClass,
   mergeAnimation,
@@ -142,6 +143,10 @@ describe('animation engines', () => {
     );
     expect(resolveAnimation(true, target).hide).toMatchObject({ preset: 'slide', origin: 'right' });
     expect(resolveAnimation('scale', target).show.origin).toBe('center');
+    expect(
+      resolveAnimation({ show: { preset: 'pop', origin: 'center' } }, target).show.origin,
+    ).toBe('center');
+    expect(defaultEasing('attention')).toBe(SPLIT_EASINGS.easeInOut);
     expect(resolveAnimation({ origin: 'center', distance: 40 }, target).show).toMatchObject({
       origin: 'right',
       distance: 40,
@@ -206,6 +211,27 @@ describe('animation engines', () => {
     expect(presetAnimatesSizes('collapse')).toBe(true);
     expect(presetAnimatesSizes('fade')).toBe(false);
     expect(presetAnimatesSizes('scale')).toBe(false);
+  });
+
+  it('reveals collapse from the selected edge and clips only part of the shell on attention', () => {
+    const target = {
+      layout: 'push',
+      side: 'right',
+      properties: { host: 'width', push: null },
+      options: { preset: 'collapse', origin: 'top' },
+    } as const;
+    expect(collapseReveal({ ...target, layout: 'overlay', phase: 'show' })).toMatchObject({
+      property: 'clip-path',
+      closed: 'inset(0px 0px 100% 0px)',
+    });
+    expect(collapseReveal({ ...target, phase: 'attention' })).toMatchObject({
+      property: 'clip-path',
+      closed: 'inset(0px 0px 30% 0px)',
+    });
+    expect(collapseReveal({ ...target, phase: 'show' })).toMatchObject({
+      property: 'transform',
+      closed: 'translateX(-100%)',
+    });
   });
 
   it('validates the animation option', () => {

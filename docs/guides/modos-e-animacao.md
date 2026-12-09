@@ -147,15 +147,16 @@ provideSplitWindows({
 
 ### Abertura, fechamento e atenção
 
-As opções de fase (`preset`, `duration`, `easing`, `delay`, `origin`, `distance`, `scale`) no topo de `animation` valem para as duas fases. `show` (abertura) e `hide` (fechamento) sobrescrevem só a sua fase, com um preset ou um objeto:
+As opções no topo de `animation` servem de padrão para as fases. `show`, `hide` e `attention` podem sobrescrever as opções de abertura, fechamento e atenção, respectivamente. O `preset` do topo vale para abertura e fechamento.
 
-A fase opcional `attention` usa o mesmo motor e aceita duração, delay, easing e preset. O preset padrão é `pulse`, independente do preset de entrada e saída. Essa fase atua apenas no painel e preserva a opacidade do backdrop. Cliques durante a entrada ou saída não interrompem essas transições.
+A fase opcional `attention` usa o mesmo motor. O preset padrão é `pulse`. Nos presets prontos, `duration` cobre a ida e a volta e `delay` vale uma vez antes de começar. O easing padrão é `easeInOut`, aplicado entre os quadros. A atenção anima somente o painel. O backdrop continua visível e cliques fora deixam a transição em curso terminar.
 
 ```ts
 animation: {
   duration: 250,
   show: 'fade', // abre com fade
   hide: { preset: 'slide', origin: 'bottom', distance: 40 }, // sai descendo 40px
+  attention: { preset: 'slide', origin: 'left', distance: 32 }, // vai 32 px à esquerda e volta
 }
 ```
 
@@ -164,21 +165,23 @@ animation: {
 
 ### Presets
 
-| Preset     | Efeito                                                                                        | Opções               |
-| ---------- | --------------------------------------------------------------------------------------------- | -------------------- |
-| `slide`    | entra vindo de `origin` e sai na direção dele                                                 | `origin`, `distance` |
-| `scale`    | vai de `scale` ao tamanho natural na abertura e volta no fechamento, ancorado em `origin`     | `scale`, `origin`    |
-| `fade`     | só a opacidade                                                                                |                      |
-| `collapse` | cortina: o painel fica parado no lugar final e vai aparecendo a partir da borda (veja abaixo) |                      |
-| `none`     | nada se mexe naquela fase                                                                     |                      |
+| Preset     | Efeito                                                                                    | Opções               |
+| ---------- | ----------------------------------------------------------------------------------------- | -------------------- |
+| `slide`    | entra vindo de `origin` e sai na direção dele                                             | `origin`, `distance` |
+| `scale`    | vai de `scale` ao tamanho natural na abertura e volta no fechamento, ancorado em `origin` | `scale`, `origin`    |
+| `fade`     | só a opacidade                                                                            |                      |
+| `collapse` | cortina a partir da borda escolhida                                                       | `origin`             |
+| `pulse`    | cresce ligeiramente e volta ao tamanho original                                           | `origin`             |
+| `none`     | nada se mexe naquela fase                                                                 |                      |
 
 - Padrão por layout: `slide` no overlay e no push do body, `collapse` no push custom e `fade` no inline.
 - `collapse` é uma cortina: o painel não se move, fica no lugar final e vai aparecendo a partir da borda do lado do conteúdo (num container à direita, da esquerda para a direita do painel, até a borda da janela). No fechamento, o inverso.
   - **overlay** e **inline**: só a revelação (`clip-path` no shell), por cima do conteúdo.
   - **push do body**: o padding da página cresce e a revelação anda no mesmo ritmo (mesma duração, easing e delay), então a parte que aparece é sempre o espaço que a página cedeu.
-  - **push custom**: o host cresce de 0 até o `size`, empurra os vizinhos e corta o painel; um `transform` no mesmo ritmo mantém o painel parado no lugar final enquanto o host o revela.
+  - **push custom**: na abertura e no fechamento, a cortina segue a borda do host. O host cresce de 0 até o `size` e um `transform` mantém o painel parado no lugar final enquanto o host o revela.
+  - **atenção**: a cortina cobre parte do painel e volta, com o layout aberto.
   - A regra fica em `collapseReveal(ctx)` no core, usada pelos dois motores.
-- `origin`: no `slide`, o lado de onde o painel vem e para onde vai (padrão: o lado do container; `center` também vale o lado do container). No `scale`, a borda de onde ele cresce e para onde encolhe (padrão: `center`).
+- `origin` define a direção de `slide` e a borda de `collapse`. O padrão para esses presets é o lado do Container, inclusive quando se escolhe `center`. Em `scale` e `pulse`, define a âncora, com `center` por padrão.
 - `distance` (`slide`): número em px ou comprimento CSS; porcentagem é do tamanho do painel. Padrão: `'100%'` (sai por inteiro).
 - `scale` (`scale`): menor que 1, o painel cresce até o tamanho final; maior que 1, ele encolhe até ele. Padrão: `0.9`.
 - Só `slide` e `collapse` animam os tamanhos do layout (o host custom em `push` e o padding da página no push do body). Com `fade` e `scale`, ao abrir a página já encolhe no início, e ao fechar ela só volta ao tamanho normal depois do fim da animação. Cada fase segue o seu preset: abrir com `fade` e fechar com `slide` anima o padding só no fechamento.

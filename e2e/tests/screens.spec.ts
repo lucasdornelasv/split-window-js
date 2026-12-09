@@ -708,6 +708,51 @@ test.describe('Playground', () => {
   });
 
   for (const engine of ['css', 'keyframes']) {
+    test(`slides away and back as one ${engine} attention animation`, async ({ page }) => {
+      await gotoPage(page, 'playground');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await field('mode').selectOption('dialog');
+      await field('target').selectOption('esquerdo');
+      await field('animation').check();
+      await field('engine').selectOption(engine);
+      await field('show-preset').selectOption('none');
+      await field('attentionEnabled').check();
+      await field('attention-preset').selectOption('slide');
+      await field('attention-origin').selectOption('left');
+      await field('attention-distance').fill('32');
+      await field('attention-duration').fill('400');
+      await field('attention-delay').fill('70');
+      await field('attention-easing').selectOption('linear');
+      await page.locator('[data-action="open"]').click();
+      const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+      const initialX = await dialog.evaluate((el) => el.getBoundingClientRect().x);
+      await page.mouse.click(8, 8);
+      await expect.poll(() => dialog.evaluate((el) => el.getAnimations().length)).toBe(1);
+
+      const motion = await dialog.evaluate((el) => {
+        const [animation] = el.getAnimations();
+        animation.pause();
+        const { delay, duration } = animation.effect!.getTiming();
+        const positions = [70, 170, 270, 370, 469].map((time) => {
+          animation.currentTime = time;
+          return el.getBoundingClientRect().x;
+        });
+        return { delay, duration, positions };
+      });
+      expect(motion).toMatchObject({ delay: 70, duration: 400 });
+      const expected = [0, -16, -32, -16, 0];
+      motion.positions.forEach((x, index) => {
+        expect(Math.abs(x - initialX - expected[index])).toBeLessThan(0.3);
+      });
+
+      await page.mouse.click(8, 8);
+      expect(await dialog.evaluate((el) => el.getAnimations()[0]?.playState)).toBe('paused');
+      await dialog.evaluate((el) => el.getAnimations()[0].finish());
+      await expect(dialog).not.toHaveClass(/split-animating/);
+      expect(await dialog.evaluate((el) => el.getBoundingClientRect().x)).toBeCloseTo(initialX);
+      await expect(page.locator('.split-container-backdrop--visible')).toBeVisible();
+    });
+
     test(`fades the backdrop with ${engine} timing and pulses only the panel`, async ({ page }) => {
       await gotoPage(page, 'playground');
       const field = (name: string) => page.locator(`[data-field="${name}"]`);
@@ -762,6 +807,36 @@ test.describe('Playground', () => {
       await expect(backdrop).toBeHidden();
     });
   }
+
+  test('shows and generates animation options according to the effective preset', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'playground');
+    const field = (name: string) => page.locator(`[data-field="${name}"]`);
+    await field('animation').check();
+    await expect(field('show-origin')).toHaveCount(0);
+    await field('mode').selectOption('dialogo-demo');
+    await expect(field('show-origin')).toBeVisible();
+    await expect(field('show-scale')).toBeVisible();
+    await expect(field('hide-origin')).toHaveCount(0);
+    await field('attentionEnabled').check();
+    await expect(field('attention-origin')).toBeVisible();
+    await expect(field('attention-distance')).toHaveCount(0);
+    await field('attention-origin').selectOption('bottom');
+    await expect(code(page)).toContainText("origin: 'bottom'");
+
+    for (const preset of ['pulse', 'collapse', 'pop', 'slide']) {
+      await field('attention-preset').selectOption(preset);
+      await expect(field('attention-origin')).toHaveValue('bottom');
+      await expect(field('attention-distance')).toHaveCount(preset === 'slide' ? 1 : 0);
+    }
+    await field('attention-distance').fill('32');
+    await expect(code(page)).toContainText('distance: 32');
+    await field('attention-preset').selectOption('fade');
+    await expect(field('attention-origin')).toHaveCount(0);
+    await expect(code(page)).not.toContainText("origin: 'bottom'");
+    await expect(code(page)).not.toContainText('distance: 32');
+  });
 
   test('accumulates the body push for stacked panels and restores it when an older one closes', async ({
     page,

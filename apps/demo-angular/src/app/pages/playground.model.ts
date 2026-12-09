@@ -14,6 +14,7 @@ import {
   type SplitRejectStrategy,
   type SplitWindowOptions,
 } from '@split-window/angular';
+import { defaultAnimationPreset } from '@split-window/core';
 import { DEMO_DIALOG_MODE } from '../shared/dialog-mode';
 
 /** Containers of the playground: three of the page, the four body sides and the body dialog. */
@@ -145,6 +146,30 @@ export const isDialog = (mode: ContainerConfig['mode'], key?: ContainerKey) =>
 export const closeWhenEmptyDefault = (key: ContainerKey, mode: ContainerConfig['mode']) =>
   isBody(key) || isDialog(mode);
 
+export function phasePreset(key: ContainerKey, container: ContainerConfig, phase: Phase): string {
+  const { mode } = container;
+  const preset = container[phase].preset;
+  if (preset) return preset;
+  if (mode === 'dialogo-demo') return DEMO_DIALOG_MODE.animation[phase];
+  if (phase === 'attention') return 'pulse';
+  if (mode === 'drawer') return 'slide';
+  const kind = isBody(key) ? 'body' : 'custom';
+  const layout =
+    key === 'body-dialog' ? 'dialog' : mode || (kind === 'body' ? 'overlay' : 'inline');
+  return defaultAnimationPreset(layout, kind);
+}
+
+export function phaseUsesOrigin(
+  key: ContainerKey,
+  container: ContainerConfig,
+  phase: Phase,
+): boolean {
+  const preset = phasePreset(key, container, phase);
+  if (preset === 'collapse')
+    return phase === 'attention' || isBody(key) || container.mode !== 'push';
+  return ['slide', 'scale', 'pulse', 'pop'].includes(preset);
+}
+
 export function emptyPhase(): PhaseConfig {
   return {
     preset: '',
@@ -251,17 +276,25 @@ function easingOf(p: PhaseConfig, asCode: boolean): unknown {
 }
 
 /** Options of one phase, without the library defaults. */
-function phaseOptions(p: PhaseConfig, asCode: boolean): Record<string, unknown> {
+function phaseOptions(
+  key: ContainerKey,
+  container: ContainerConfig,
+  phase: Phase,
+  asCode: boolean,
+): Record<string, unknown> {
+  const p = container[phase];
+  const preset = phasePreset(key, container, phase);
   const o: Record<string, unknown> = {};
   if (p.preset) o['preset'] = p.preset;
   if (p.duration !== null) o['duration'] = p.duration;
   if (p.delay) o['delay'] = p.delay;
   const easing = easingOf(p, asCode);
   if (easing !== undefined) o['easing'] = easing;
-  if (p.origin) o['origin'] = p.origin;
+  if (p.origin && phaseUsesOrigin(key, container, phase)) o['origin'] = p.origin;
   const distance = p.distance.trim();
-  if (distance) o['distance'] = /^\d+(\.\d+)?$/.test(distance) ? Number(distance) : distance;
-  if (p.scale !== null) o['scale'] = p.scale;
+  if (preset === 'slide' && distance)
+    o['distance'] = /^\d+(\.\d+)?$/.test(distance) ? Number(distance) : distance;
+  if (preset === 'scale' && p.scale !== null) o['scale'] = p.scale;
   return o;
 }
 
@@ -269,23 +302,26 @@ function phaseOptions(p: PhaseConfig, asCode: boolean): Record<string, unknown> 
  * `animation` of a container: options equal in both phases at the top, the rest in
  * `show`/`hide` (a preset alone as a string). `true` when nothing differs from the defaults.
  */
-function animationOptions(c: ContainerConfig, asCode: boolean): unknown {
-  const show = phaseOptions(c.show, asCode);
-  const hide = phaseOptions(c.hide, asCode);
+function animationOptions(key: ContainerKey, c: ContainerConfig, asCode: boolean): unknown {
+  const settings = (phase: Phase) => phaseOptions(key, c, phase, asCode);
+  const show = settings('show');
+  const hide = settings('hide');
   const animation: Record<string, unknown> = {};
   if (c.engine) animation['engine'] = c.engine;
-  for (const key of Object.keys(show)) {
-    if (key in hide && JSON.stringify(show[key]) === JSON.stringify(hide[key])) {
-      animation[key] = show[key];
-      delete show[key];
-      delete hide[key];
+  if (!c.attentionEnabled && c.mode !== 'dialogo-demo') {
+    for (const option of Object.keys(show)) {
+      if (option in hide && JSON.stringify(show[option]) === JSON.stringify(hide[option])) {
+        animation[option] = show[option];
+        delete show[option];
+        delete hide[option];
+      }
     }
   }
   const phase = (p: Record<string, unknown>) =>
     Object.keys(p).length === 1 && p['preset'] ? p['preset'] : p;
   if (Object.keys(show).length) animation['show'] = phase(show);
   if (Object.keys(hide).length) animation['hide'] = phase(hide);
-  if (c.attentionEnabled) animation['attention'] = phase(phaseOptions(c.attention, asCode));
+  if (c.attentionEnabled) animation['attention'] = phase(settings('attention'));
   return Object.keys(animation).length ? animation : true;
 }
 
@@ -325,7 +361,8 @@ export function containerOptions(
     );
     if (Object.keys(position).length) o.position = position;
   }
-  if (c.animation) o.animation = animationOptions(c, asCode) as SplitContainerOptions['animation'];
+  if (c.animation)
+    o.animation = animationOptions(key, c, asCode) as SplitContainerOptions['animation'];
   if (c.panelClass) o.panelClass = c.panelClass;
   if (c.backdrop !== undefined) o.backdrop = c.backdrop;
   if (!c.expand) o.expand = false;

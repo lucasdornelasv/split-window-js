@@ -235,6 +235,11 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
       stash.set(shell, '--split-animation-easing', easing);
       stash.set(shell, '--split-animation-easing-hide', easing);
     }
+    if (phase === 'attention') {
+      stash.set(shell, '--split-attention-easing', this.easing(ctx));
+      const reveal = collapseReveal(ctx);
+      if (reveal) stash.set(shell, '--split-attention-clip', reveal.closed);
+    }
     if (fadeBackdrop) {
       stash.set(fadeBackdrop, '--split-animation-duration', duration);
       stash.set(
@@ -389,7 +394,11 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
   /** Easing of the inline transitions: the option, the CSS variable of the phase, or the default. */
   protected easing(ctx: SplitAnimationContext<HTMLElement>): string {
     const variable =
-      ctx.phase === 'hide' ? '--split-animation-easing-hide' : '--split-animation-easing';
+      ctx.phase === 'attention'
+        ? '--split-attention-easing'
+        : ctx.phase === 'hide'
+          ? '--split-animation-easing-hide'
+          : '--split-animation-easing';
     if (ctx.options.easing !== undefined) return this.translateEasing(ctx.options.easing, ctx);
     return (
       cssVar(ctx.elements.shell, variable) || this.translateEasing(defaultEasing(ctx.phase), ctx)

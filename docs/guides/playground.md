@@ -109,7 +109,7 @@ registry.useBodyContainers({
 3. Desmarque **position.viewport**, selecione `right` em **position.horizontal** e `bottom` em **position.vertical**. O painel muda de posição e a aba continua aberta.
 4. Experimente a margem CSS `1rem 24px`. O código gerado inclui os ajustes escolhidos.
 
-Para testar o pulso, habilite **animation** e **animation.attention**, selecione **Configurar** em **backdrop** e mantenha o bloqueio de clique fora. O clique no fundo deixa o painel aberto e executa o preset `pulse`.
+Para testar atenção, habilite **animation** e **animation.attention**, selecione **Configurar** em **backdrop** e mantenha o bloqueio de clique fora. O clique no fundo deixa o painel aberto e executa o preset de atenção. Para ver o movimento de ida e volta, escolha `slide`, `origin: left` e `distance: 32`.
 
 ## Configuração de painéis
 
@@ -152,7 +152,7 @@ O campo `name` define como o destino aparece no menu de três pontos. O menu tra
 - `mode: 'inline'` fica desabilitado nos containers do body, que não aceitam esse layout.
 - Desativar o container padrão faz o padrão voltar ao automático.
 - O campo `preset` traz os prontos e o `pop`, preset próprio registrado com `addPreset` nos dois motores do app.
-- Cada fase tem o seu bloco (`animation.show`, `animation.hide` e `animation.attention`). `origin` e `distance` aparecem para `slide` (e para o preset do layout); `scale` e `origin`, para `scale`. Pontos inválidos em `cubicBezier([...])` mostram o `SplitInvalidOptionError` de `animation.<fase>.easing`.
+- Cada fase tem o seu bloco (`animation.show`, `animation.hide` e `animation.attention`). O playground mostra `origin` para `slide`, `scale`, `pulse`, `collapse` e `pop`, inclusive quando o modo fornece o preset. Em `push` da página, `collapse` usa a borda do host durante a abertura e o fechamento. `distance` aparece apenas para `slide` e `scale` apenas para `scale`. Pontos inválidos em `cubicBezier([...])` mostram o `SplitInvalidOptionError` de `animation.<fase>.easing`.
 - `expand.maxWidth` aceita só dígitos (vira número em px) ou texto em `px`, `vw`, `vh` ou `%`. Outro valor mostra o `SplitInvalidOptionError`. Se o container já estiver registrado, ele mantém a configuração anterior.
 - Com `maxTabs` e `onReject: 'throw'`, abrir além do limite mostra o `SplitContainerFullError`. Com `'cancel'`, a tela avisa que a aba foi cancelada (`ref.rejected`).
 - As funções `onFull`/`onReject` customizadas não estão no playground; veja o guia [Limite de abas](limite-de-abas.md).

@@ -122,7 +122,15 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
     // Nothing to play, or no time to play it: the transition ends at once.
     const time = Number(timing.duration ?? 0) + (timing.delay ?? 0);
     if (targets.length === 0 || !(time > 0)) return;
-    const animations = targets.map((t) => t.element.animate(t.keyframes, timing));
+    const attention = ctx.phase === 'attention';
+    const animations = targets.map(({ element, keyframes }) =>
+      attention
+        ? element.animate(
+            keyframes.map((frame) => ({ easing: timing.easing, ...frame })),
+            { ...timing, easing: 'linear' },
+          )
+        : element.animate(keyframes, timing),
+    );
     this.running.set(ctx, animations);
     ctx.signal.addEventListener('abort', () => animations.forEach((a) => a.cancel()), {
       once: true,
@@ -268,7 +276,7 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
         break;
       }
       case 'fade':
-        out = { opacity: 0 };
+        out = { opacity: phase === 'attention' ? 0.55 : 0 };
         open = { opacity: 1 };
         break;
       case 'collapse': {
@@ -283,6 +291,7 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
       default:
         return [];
     }
+    if (phase === 'attention') return [open, out, open];
     return phase === 'show' ? [out, open] : [open, out];
   }
 

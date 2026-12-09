@@ -105,9 +105,8 @@ export interface SplitAnimationPhaseOptions {
   /** In ms. */
   delay?: number;
   /**
-   * `slide`: side the panel comes from (show) or goes to (hide); default: the container
-   * side (`center` also means the container side). `scale`: edge the panel grows from and
-   * shrinks to; default: `center`.
+   * Direction of `slide` or edge of `collapse` (default: the container side).
+   * Anchor point for `scale` and `pulse` (default: `center`).
    */
   origin?: SplitAnimationOrigin;
   /**
@@ -285,8 +284,9 @@ export const SPLIT_DEFAULT_EASING: SplitEasing = SPLIT_EASINGS.decelerate;
  */
 export const SPLIT_DEFAULT_HIDE_EASING: SplitEasing = SPLIT_EASINGS.accelerate;
 
-/** Default easing of a phase: `SPLIT_DEFAULT_EASING` on show, `SPLIT_DEFAULT_HIDE_EASING` on hide. */
+/** Default easing of a phase. Attention eases into and out of each leg of the movement. */
 export function defaultEasing(phase: SplitAnimationPhase): SplitEasing {
+  if (phase === 'attention') return SPLIT_EASINGS.easeInOut;
   return phase === 'hide' ? SPLIT_DEFAULT_HIDE_EASING : SPLIT_DEFAULT_EASING;
 }
 
@@ -405,12 +405,12 @@ export function resolveAnimation<TElement>(
     const preset = attention
       ? (local.preset ?? 'pulse')
       : (p.preset ?? defaultAnimationPreset(target.layout, target.kind));
-    const origin: SplitAnimationOrigin =
-      preset === 'scale' || preset === 'pulse'
-        ? (p.origin ?? 'center')
-        : p.origin && p.origin !== 'center'
-          ? p.origin
-          : target.side;
+    const anchored = preset === 'scale' || preset === 'pulse';
+    const directional = preset === 'slide' || preset === 'collapse';
+    const origin =
+      directional && p.origin === 'center'
+        ? target.side
+        : (p.origin ?? (anchored ? 'center' : target.side));
     return {
       preset,
       duration: p.duration,
@@ -484,21 +484,21 @@ const OPPOSITE: Record<SplitBodySide, SplitBodySide> = {
 
 /**
  * Reveal of a `collapse`, like a curtain: the panel stays still in its final place and shows
- * from the edge at the container side inward (in the body `push`, exactly the space the page
- * gave). `null` for other presets.
- * - custom `push`: the growing host already clips the panel, which sits against the content
- *   side, so a `transform` in step with the host keeps it still in its final place;
- * - everything else: a `clip-path` (`inset`) on the shell. Played with the same duration and
- *   easing as the host size or page padding, it stays in step with them.
+ * from the chosen edge. The opening and closing of a custom `push` follow the host edge.
+ * Attention clips part of the shell while the layout stays open.
  */
 export function collapseReveal(ctx: {
-  options: { preset: SplitAnimationPreset };
+  options: { preset: SplitAnimationPreset; origin?: SplitAnimationOrigin };
+  phase?: SplitAnimationPhase;
   layout: SplitContainerLayout;
   side: SplitBodySide;
   properties: SplitAnimationProperties;
 }): SplitCollapseReveal | null {
   if (ctx.options.preset !== 'collapse') return null;
-  if (ctx.layout === 'push' && ctx.properties.host !== null) {
+  const { origin } = ctx.options;
+  const edge = origin && origin !== 'center' ? origin : ctx.side;
+  const attention = ctx.phase === 'attention';
+  if (!attention && ctx.layout === 'push' && ctx.properties.host !== null) {
     return {
       property: 'transform',
       closed: slideTransform(OPPOSITE[ctx.side], '100%'),
@@ -506,13 +506,14 @@ export function collapseReveal(ctx: {
     };
   }
   // inset(top right bottom left): the edge on the content side starts fully inset.
+  const inset = attention ? '30%' : '100%';
   const closed: Record<SplitBodySide, string> = {
-    right: 'inset(0px 0px 0px 100%)',
-    left: 'inset(0px 100% 0px 0px)',
-    top: 'inset(0px 0px 100% 0px)',
-    bottom: 'inset(100% 0px 0px 0px)',
+    right: `inset(0px 0px 0px ${inset})`,
+    left: `inset(0px ${inset} 0px 0px)`,
+    top: `inset(0px 0px ${inset} 0px)`,
+    bottom: `inset(${inset} 0px 0px 0px)`,
   };
-  return { property: 'clip-path', closed: closed[ctx.side], open: 'inset(0px 0px 0px 0px)' };
+  return { property: 'clip-path', closed: closed[edge], open: 'inset(0px 0px 0px 0px)' };
 }
 
 /** `transform-origin` of a `scale`: `left` → `left center`, `center` → `center`. */
