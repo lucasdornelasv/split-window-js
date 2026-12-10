@@ -1,5 +1,5 @@
 import type { Observable } from 'rxjs';
-import type { SplitWindowRef } from '../controller/split-window-ref.js';
+import type { SplitWindowRef } from '../manager/split-window-ref.js';
 import type {
   SplitClassInput,
   SplitContainerPosition,

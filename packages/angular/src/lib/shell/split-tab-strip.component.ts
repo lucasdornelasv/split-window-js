@@ -21,7 +21,7 @@ import {
 import { CdkMenu, CdkMenuItem } from '@angular/cdk/menu';
 import type { SplitContainerView, SplitTabView, SplitWindowRef } from '@split-window/core';
 import { stripListId, type SplitDropListData } from '../engine/angular-split-engine';
-import { SplitWindowController } from '../controller/split-window-controller';
+import { SplitWindowManager } from '../manager/split-window-manager';
 import { AngularSplitEngine } from '../engine/angular-split-engine';
 import { SPLIT_WINDOW_CONFIG } from '../tokens';
 import { SPLIT_WINDOW_STYLES } from './split-styles';
@@ -52,7 +52,7 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
             class="split-tab"
             cdkDrag
             [cdkDragData]="tab.ref"
-            [cdkDragDisabled]="!controller.canDragContent(tab.ref)"
+            [cdkDragDisabled]="!manager.canDragContent(tab.ref)"
             cdkDragPreviewClass="split-drag-preview"
             (cdkDragStarted)="onDragStarted(tab.ref)"
             [attr.data-tab-id]="tab.id"
@@ -105,11 +105,11 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
         (cdkDropListDropped)="onDrop($event)"
       >
         @if (activeTab(); as tab) {
-          @if (controller.canDragContent(tab.ref)) {
+          @if (manager.canDragContent(tab.ref)) {
             <div
               cdkDrag
               [cdkDragData]="tab.ref"
-              [cdkDragDisabled]="!controller.canDragContent(tab.ref)"
+              [cdkDragDisabled]="!manager.canDragContent(tab.ref)"
               cdkDragPreviewClass="split-drag-preview"
               (cdkDragStarted)="onDragStarted(tab.ref)"
             >
@@ -206,7 +206,7 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
   `,
 })
 export class SplitTabStripComponent {
-  protected readonly controller = inject(SplitWindowController);
+  protected readonly manager = inject(SplitWindowManager);
   protected readonly engine = inject(AngularSplitEngine);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
@@ -223,13 +223,13 @@ export class SplitTabStripComponent {
   readonly menuOpen = signal(false);
   readonly modes = computed(() => {
     const key = this.view().container.panelKey;
-    return key ? this.controller.getPanelModes(key) : [];
+    return key ? this.manager.getPanelModes(key) : [];
   });
   private menuTrigger?: HTMLElement;
   readonly hasClosableTabs = computed(() => this.view().tabs.some((t) => t.closable));
 
   readonly enterPredicate = (drag: CdkDrag<SplitWindowRef>): boolean =>
-    this.controller.canDrop(drag.data, this.view().key);
+    this.manager.canDrop(drag.data, this.view().key);
 
   toggleMenu(event: MouseEvent, menu: HTMLElement): void {
     if (menu.matches(':popover-open')) {
@@ -268,7 +268,7 @@ export class SplitTabStripComponent {
   selectMode(menu: HTMLElement, modeKey: string | null): void {
     const key = this.view().container.panelKey;
     if (menu.matches(':popover-open')) menu.hidePopover();
-    if (key) this.controller.setPanelMode(key, modeKey);
+    if (key) this.manager.setPanelMode(key, modeKey);
     this.menuTrigger?.focus({ preventScroll: true });
   }
 
@@ -278,18 +278,18 @@ export class SplitTabStripComponent {
 
   closeTab(event: Event, tab: SplitTabView): void {
     event.stopPropagation();
-    void this.controller.requestTabClose(tab.ref);
+    void this.manager.requestTabClose(tab.ref);
   }
 
   toggleExpand(): void {
-    const { controller } = this;
+    const { manager } = this;
     const key = this.view().key;
-    if (controller.isContainerExpanded(key)) controller.restoreContainer(key);
-    else controller.expandContainer(key);
+    if (manager.isContainerExpanded(key)) manager.restoreContainer(key);
+    else manager.expandContainer(key);
   }
 
   closeAll(): void {
-    void this.controller.dismissAll({
+    void this.manager.dismissAll({
       panelKey: this.view().container.panelKey,
       reason: 'close-all',
     });
@@ -331,7 +331,7 @@ export class SplitTabStripComponent {
         target = tabs.length - 1;
         break;
       case 'Delete':
-        if (tab.closable) void this.controller.requestTabClose(tab.ref);
+        if (tab.closable) void this.manager.requestTabClose(tab.ref);
         event.preventDefault();
         return;
       case 'Enter':

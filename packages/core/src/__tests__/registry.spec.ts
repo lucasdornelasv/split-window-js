@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { SplitWindowManager } from '../manager/split-window-manager.js';
+import { SplitModeResolver } from '../modes/mode-resolver.js';
+import type { SplitModeResolveContext } from '../modes/container-mode.js';
+import { FakeSplitEngine } from '../testing/fake-engine.js';
+import { describe, expect, it, vi } from 'vitest';
 import {
   SplitContainerNotFoundError,
   SplitDuplicateContainerError,
@@ -380,10 +384,103 @@ describe('container state (controller)', () => {
   it('connects the engine and prepares registered containers', () => {
     const { registry, engine, controller } = setup();
     expect(engine.connected).toBe(true);
-    expect(engine.controller).toBe(controller);
+    expect(engine.manager).toBe(controller);
     registry.registerContainer('a', host());
     expect(engine.prepared).toEqual(['a']);
     registry.unregisterContainer('a');
     expect(engine.released).toEqual(['a']);
+  });
+});
+
+describe('shared container defaults', () => {
+  it('applies the same defaults when admitting Contents and resolving a Panel', () => {
+    const resolver = new SplitModeResolver(undefined, {
+      tabs: { max: 1, onReject: 'cancel' },
+      openPreference: 'painel',
+      custom: { scrollLock: 'parent', panel: { defaultSize: { width: 240 } } },
+    });
+    const registry = new SplitContainerRegistry<ReturnType<typeof host>>(resolver);
+    const manager = new SplitWindowManager(registry, new FakeSplitEngine());
+    registry.registerContainer('side', host());
+    registry.setDefaultContainer('side');
+    const first = manager.open('first');
+    expect(manager.open('second', { openMode: 'tab' }).rejected).toBe(true);
+    const panel = registry._panel(first.panelKey!)!;
+    expect(panel.options.openPreference).toBe('painel');
+    expect(panel.tabOptions.max).toBe(1);
+    expect(resolver.resolve(panel)).toMatchObject({ width: '240px', scrollLock: 'parent' });
+  });
+
+  it('keeps presets and options from each body layer with the documented precedence', () => {
+    const resolver = new SplitModeResolver(undefined, {
+      panel: { sizes: { universal: { width: 200 } }, defaultSize: 'universal' },
+      backdrop: { blur: 3 },
+      body: {
+        tabs: { max: 2 },
+        backdrop: { visible: true },
+        panel: { sizes: { corpo: { width: 260 } } },
+      },
+    });
+    const registry = new SplitContainerRegistry(resolver);
+    registry.registerMode('lateral', {
+      extends: 'overlay',
+      tabs: { max: 3 },
+      panel: { sizes: { modo: { width: 300 } } },
+      backdrop: { blur: 5 },
+    });
+    registry.useBodyContainers({
+      defaults: {
+        mode: 'lateral',
+        tabs: { max: 4 },
+        panel: { sizes: { compacto: { width: 320 } }, defaultSize: 'compacto' },
+      },
+      right: {
+        maxTabs: 5,
+        panel: { sizes: { amplo: { width: 480 } } },
+        backdrop: { viewport: true },
+      },
+    });
+    const right = registry.assertExists('body-right');
+    expect(right.tabOptions.max).toBe(5);
+    expect(right.options.panel).toMatchObject({
+      defaultSize: 'compacto',
+      sizes: {
+        universal: { width: 200 },
+        corpo: { width: 260 },
+        modo: { width: 300 },
+        compacto: { width: 320 },
+        amplo: { width: 480 },
+      },
+    });
+    expect(resolver.resolve(right)).toMatchObject({
+      width: '320px',
+      backdrop: { blur: 5, visible: true, viewport: true },
+    });
+  });
+
+  it('uses the validated result of an alternative mode factory when a Panel switches', () => {
+    const resolver = new SplitModeResolver(undefined, { name: 'Application' });
+    const registry = new SplitContainerRegistry(resolver);
+    const manager = new SplitWindowManager(registry, new FakeSplitEngine());
+    registry.registerMode('initial', { extends: 'dialog', label: 'From the initial mode' });
+    const alternative = vi.fn(({ options }: SplitModeResolveContext) =>
+      options.name === 'Application' && options.label === undefined
+        ? ('dialog' as const)
+        : ('overlay' as const),
+    );
+    registry.useBodyContainers({
+      dialog: { mode: 'initial', allowedModes: [{ key: 'alternate', mode: alternative }] },
+    });
+    const ref = manager.open('content');
+    const panel = registry._panel(ref.panelKey!)!;
+    expect(manager.setPanelMode(panel.panelKey!, 'alternate')).toBe(true);
+    expect(resolver.resolve(panel).layout).toBe('dialog');
+    expect(resolver.resolve(panel).layout).toBe('dialog');
+    expect(alternative).toHaveBeenCalledOnce();
+    expect(() =>
+      registry.useBodyContainers({ dialog: { mode: 'initial', allowedModes: ['overlay'] } }),
+    ).toThrow(/dialog.mode/);
+    expect(ref.isOpen).toBe(true);
+    expect(resolver.resolve(panel).layout).toBe('dialog');
   });
 });

@@ -45,7 +45,7 @@ interface SplitWindowEngine<TContent, THost, TAdapterOptions> {
 
 | Método                                                                    | Quando o core chama                                             | O que a engine faz                                                                                                                                             |
 | ------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `connect(controller)` / `disconnect()` (opcionais)                        | No construtor / no `destroy()` do controller                    | Guarda o controller (arraste, config) e libera recursos.                                                                                                       |
+| `connect(manager)` / `disconnect()` (opcionais)                           | No construtor / no `destroy()` do manager                       | Guarda o manager (arraste, config) e libera recursos.                                                                                                          |
 | `prepareContainer(container)` / `releaseContainer(container)` (opcionais) | Container registrado / removido                                 | Prepara o host antes da primeira aba (ex.: layout colapsado) e desfaz.                                                                                         |
 | `mountContainer(container)`                                               | Primeira aba aberta ou movida para o container                  | Cria o shell. Em containers do body, `container.host` é `null`: a engine cria o host.                                                                          |
 | `unmountContainer(container)`                                             | Container desregistrado ou lado do body desabilitado            | Destrói o shell (e o host criado por ela).                                                                                                                     |
@@ -88,41 +88,41 @@ Easing como descrição: `cubicBezier([...])`, `linear([...])`, `steps(n)`, `spr
 
 `isPromiseLike`, `SplitStyleStash` (estilos, classes e atributos com desfazer), `toClassList`, `maxCssTime`, `transitionTimeMs` e `reflow`, usados pelos pacotes derivados. Os auxiliares de DOM usam tipos estruturais, então o core continua sem depender da lib DOM.
 
-## `SplitWindowController`
+## `SplitWindowManager`
 
-Um controller por aplicação, ligando um registry a uma engine:
+Um manager liga o registry à engine. Passe as opções específicas do adaptador no mesmo objeto das opções comuns de `open()` ou `create()`.
 
 ```ts
-import { SplitContainerRegistry, SplitWindowController } from '@split-window/core';
+import { SplitContainerRegistry, SplitWindowManager } from '@split-window/core';
 
 const registry = new SplitContainerRegistry<HTMLElement>();
 const engine = new MinhaEngine();
-const controller = new SplitWindowController(registry, engine, {
+const manager = new SplitWindowManager(registry, engine, {
   labels: { defaultTitle: 'Nova aba' }, // SplitWindowConfigInput, opcional
 });
 
 registry.registerContainer('direito', document.querySelector('#direito')!, { maxTabs: 5 });
 registry.setDefaultContainer('direito');
 
-const ref = controller.open(conteudo, { title: 'Contrato' }, /* adapterOptions */ undefined);
+const ref = manager.open(conteudo, { title: 'Contrato' });
 ref.result.subscribe({
   next: (r) => console.log('fechou com', r),
   error: () => {},
 });
 
-await controller.dismissAll({ containerKey: 'direito' });
-controller.destroy(); // completa os observables
+await manager.dismissAll({ containerKey: 'direito' });
+manager.destroy(); // completa os observables
 ```
 
-Para inicializar em memória, use `controller.create(content, { persist: true })` e depois `ref.open()`. Um adaptador que oferece persistência implementa `detachTab(handle)`, que remove o Content do Painel e mantém a instância. `initializeTab(handle)` permite inicialização imediata em `create()`.
+Para inicializar em memória, use `manager.create(content, { persist: true })` e depois `ref.open()`. Um adaptador que oferece persistência implementa `detachTab(handle)`, que remove o Content do Painel e mantém a instância. `initializeTab(handle)` permite inicialização imediata em `create()`.
 
 As classes `InlineSplitContainerMode`, `PushSplitContainerMode`, `OverlaySplitContainerMode` e `DialogSplitContainerMode` estão disponíveis no core. `registry.registerMode(key, mode, { name })` registra modos reutilizáveis. O adaptador fornece ao modo as medidas, estilos e objetos da plataforma.
 
-API pública do controller:
+API pública do manager:
 
 | Membro                                                                        | Descrição                                                                                                             |
 | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `open(content, options?, adapterOptions?)`                                    | Resolve o container, aplica `maxTabs`/`onFull`/`onReject` e pede à engine para criar a aba. Devolve `SplitWindowRef`. |
+| `open(content, options?)`                                                     | Resolve o container, aplica `maxTabs`/`onFull`/`onReject` e pede à engine para criar a aba. Devolve `SplitWindowRef`. |
 | `dismissAll(options?)`                                                        | Fechar tudo sequencial. Resolve com `{ closed, kept }`.                                                               |
 | `requestTabClose(ref)`                                                        | Pedido de fechamento vindo do X da aba (`trigger: 'tab-button'`); passa pelo `canClose`.                              |
 | `hasOpenWindows(key?)`, `getTabs(key)`, `isClosingAll(key)`                   | Consultas.                                                                                                            |
@@ -136,8 +136,8 @@ API pública do controller:
 O contrato não tem um método por propriedade. A engine assina `changes` (emite a chave do container alterado) e lê uma foto imutável:
 
 ```ts
-controller.changes.subscribe((key) => {
-  const view = controller.getContainerView(key); // null se o container não existe mais
+manager.changes.subscribe((key) => {
+  const view = manager.getContainerView(key); // null se o container não existe mais
   if (!view) return;
   render(view.tabs, view.activeId, {
     closingAll: view.closingAll, // desabilita o botão de fechar tudo
@@ -154,20 +154,20 @@ Cada `SplitTabView` tem `id`, `title`, `label` (título com número), `closable`
 
 ```ts
 // início do arraste: emite ref.dragStarted e avisa todos os containers (view.dragging)
-controller.beginDrag(ref);
+manager.beginDrag(ref);
 
 // zonas de soltura: containers (exceto o da aba) que aceitam a aba agora
-const targets = controller.getDropTargets(ref);
+const targets = manager.getDropTargets(ref);
 
 // enquanto o cursor passa sobre um destino (sem efeitos colaterais)
-const ok = controller.canDrop(ref, 'destino'); // source padrão: 'drag'
+const ok = manager.canDrop(ref, 'destino'); // source padrão: 'drag'
 
 // no drop
 let moved = false;
-if (controller.canDrop(ref, 'destino', index)) {
-  moved = controller.moveTab(ref, 'destino', index, 'drag');
+if (manager.canDrop(ref, 'destino', index)) {
+  moved = manager.moveTab(ref, 'destino', index, 'drag');
 }
-controller.endDrag(ref, moved); // emite ref.dragEnded({ moved })
+manager.endDrag(ref, moved); // emite ref.dragEnded({ moved })
 ```
 
 - `canDrop` aplica `canMove`, `maxTabs` (com `source: 'move'`; só aceita se houver espaço ou substituição) e, para `source: 'drag'`, a restrição de container expandido: com um container expandido, só se reordena dentro dele.
@@ -200,19 +200,19 @@ const rect = computeExpandedRect(area, {
 
 ## Testes: `@split-window/core/testing`
 
-`FakeSplitEngine` é uma engine em memória que registra cada chamada. Serve para testar o core e para testar o controller de um adaptador novo antes de ter UI.
+`FakeSplitEngine` é uma engine em memória que registra cada chamada. Serve para testar o core e para testar o manager de um adaptador novo antes de ter UI.
 
 ```ts
-import { SplitContainerRegistry, SplitWindowController } from '@split-window/core';
+import { SplitContainerRegistry, SplitWindowManager } from '@split-window/core';
 import { FakeSplitEngine } from '@split-window/core/testing';
 
 const registry = new SplitContainerRegistry();
 const engine = new FakeSplitEngine();
-const controller = new SplitWindowController(registry, engine);
+const manager = new SplitWindowManager(registry, engine);
 registry.registerContainer('a', {});
 registry.setDefaultContainer('a');
 
-const ref = controller.open('conteúdo', { title: 'Contrato' });
+const ref = manager.open('conteúdo', { title: 'Contrato' });
 expect(engine.sequence(ref.id)).toEqual(['createTab', 'attach', 'activate']);
 expect(engine.containers.get('a')).toMatchObject({ mounted: true, open: true });
 ```

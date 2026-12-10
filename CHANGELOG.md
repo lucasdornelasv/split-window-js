@@ -2,6 +2,13 @@
 
 Os pacotes `@split-window/core`, `@split-window/css-animation`, `@split-window/keyframes-animation` e `@split-window/angular` saem juntos, com a mesma versão (semver em lockstep).
 
+## 0.9.0 — 2026-12-10
+
+- O core passa a publicar `SplitWindowManager` como o serviço de abertura, movimentação e fechamento. A classe Angular estende o Manager do core. A opção `manager` em `provideSplitWindows()` substitui `controller`.
+- `open(content, options?)` e `create(content, options?)` recebem as opções do adaptador junto das opções comuns. O Angular mantém a tipagem da instância do componente e o evento `backdropClick`.
+- O core aplica a precedência de `containerDefaults`, opções de modo e opções locais. Os lados do body preservam os presets de tamanho herdados. Modos alternativos usam a mesma resolução na validação e na troca do Painel.
+- Os presets nativos usam descriptors no core. `provideSplitWindows({ animations })` registra animações compartilhadas pelos motores CSS e Keyframes. Cada execução tem um player para conclusão, cancelamento e limpeza.
+
 ## 0.8.0 — 2026-12-10
 
 - Os modos de Container e o registro de modos passaram para o core. Use `provideSplitWindows({ modes })` na inicialização ou `registry.registerMode()` em runtime. O Angular continua exportando as classes de modo.

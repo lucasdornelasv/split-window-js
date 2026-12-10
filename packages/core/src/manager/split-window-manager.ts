@@ -1,4 +1,11 @@
-import { Subject, isObservable, firstValueFrom, type Observable, type Subscription } from 'rxjs';
+import {
+  EMPTY,
+  Subject,
+  isObservable,
+  firstValueFrom,
+  type Observable,
+  type Subscription,
+} from 'rxjs';
 import type { SplitWindowEngine } from '../engine/split-window-engine.js';
 import {
   SplitContainerFullError,
@@ -52,14 +59,18 @@ export interface SplitDropTarget<THost = unknown> {
 
 /**
  * Organizes opening, rules, numbering, limits, closing and moving, and calls the engine.
- * One controller per application.
+ * One manager per application.
  */
-export class SplitWindowController<
+export class SplitWindowManager<
   TContent = unknown,
   THost = unknown,
   TAdapterOptions = unknown,
 > implements SplitRefHost {
   readonly config: SplitWindowConfig;
+  /** Opening, closing and attention transitions reported by the engine. */
+  readonly containerTransitions: NonNullable<
+    SplitWindowEngine<TContent, THost, TAdapterOptions>['transitions']
+  >;
   private readonly changesSubject = new Subject<string>();
   private readonly tabMovedSubject = new Subject<SplitTabMovedEvent>();
   private readonly tabRejectedSubject = new Subject<SplitTabRejectedEvent>();
@@ -73,8 +84,7 @@ export class SplitWindowController<
     SplitWindowRef,
     {
       content: TContent;
-      options: SplitWindowOptions;
-      adapterOptions?: TAdapterOptions;
+      options: SplitWindowOptions & TAdapterOptions;
       eager: boolean;
       finishing?: Promise<void>;
       destroying?: boolean;
@@ -100,6 +110,7 @@ export class SplitWindowController<
     config?: SplitWindowConfigInput,
   ) {
     this.config = mergeSplitWindowConfig(config);
+    this.containerTransitions = engine.transitions ?? EMPTY;
     this.registrySubscription = registry._events.subscribe((event) => this.onRegistryEvent(event));
     engine.connect?.(this);
     for (const record of registry._all()) engine.prepareContainer?.(record);
@@ -155,12 +166,8 @@ export class SplitWindowController<
   // ---------------------------------------------------------------- opening
 
   /** Opens a tab. Resolves the container, applies the tab limit and asks the engine to create it. */
-  open(
-    content: TContent,
-    options: SplitWindowOptions = {},
-    adapterOptions?: TAdapterOptions,
-  ): SplitWindowRef {
-    const ref = this.newRef(content, options, adapterOptions, false);
+  open(content: TContent, options?: SplitWindowOptions & TAdapterOptions): SplitWindowRef {
+    const { ref } = this.newRef(content, options, false);
     try {
       ref.open();
       return ref;
@@ -171,14 +178,10 @@ export class SplitWindowController<
   }
 
   /** Creates the Content instance without choosing or occupying a Panel. */
-  create(
-    content: TContent,
-    options: SplitWindowOptions = {},
-    adapterOptions?: TAdapterOptions,
-  ): SplitWindowRef {
-    const ref = this.newRef(content, options, adapterOptions, true);
+  create(content: TContent, options?: SplitWindowOptions & TAdapterOptions): SplitWindowRef {
+    const { ref, options: storedOptions } = this.newRef(content, options, true);
     try {
-      ref._state.handle = this.engine.createTab(content, this.tabState(ref), ref, adapterOptions);
+      ref._state.handle = this.engine.createTab(content, this.tabState(ref), ref, storedOptions);
       this.engine.initializeTab?.(ref._state.handle);
       return ref;
     } catch (error) {
@@ -189,11 +192,11 @@ export class SplitWindowController<
 
   private newRef(
     content: TContent,
-    options: SplitWindowOptions,
-    adapterOptions: TAdapterOptions | undefined,
+    input: (SplitWindowOptions & TAdapterOptions) | undefined,
     eager: boolean,
-  ): SplitWindowRef {
-    validateWindowOptions(options);
+  ) {
+    validateWindowOptions(input);
+    const options = { ...input } as SplitWindowOptions & TAdapterOptions;
     if (options.persist && !this.engine.detachTab)
       throw new SplitInvalidOptionError('persist', true, 'adaptador que implemente detachTab');
     const ref = new SplitWindowRef(
@@ -205,8 +208,8 @@ export class SplitWindowController<
       },
       ++this.seq,
     );
-    this.contents.set(ref, { content, options: { ...options }, adapterOptions, eager });
-    return ref;
+    this.contents.set(ref, { content, options, eager });
+    return { ref, options };
   }
 
   /** @internal */
@@ -266,7 +269,7 @@ export class SplitWindowController<
             if (full && !victim) continue;
             const size = this.panelSizeFor(panel, options);
             if (victim) this.finalizeClose(victim, 'dismiss', 'replaced', true);
-            this.placeNewTab(ref, panel, entry.content, entry.adapterOptions, options, size);
+            this.placeNewTab(ref, panel, entry, options.activate, size);
             return true;
           }
         } else {
@@ -288,9 +291,8 @@ export class SplitWindowController<
           this.placeNewTab(
             ref,
             dormant ?? this.registry._createPanel(container),
-            entry.content,
-            entry.adapterOptions,
-            options,
+            entry,
+            options.activate,
             size,
           );
           return true;
@@ -402,9 +404,8 @@ export class SplitWindowController<
   private placeNewTab(
     ref: SplitWindowRef,
     record: ContainerRecord<THost>,
-    content: TContent,
-    adapterOptions: TAdapterOptions | undefined,
-    options: SplitWindowOptions,
+    entry: { content: TContent; options: SplitWindowOptions & TAdapterOptions },
+    activate: boolean | undefined,
     size?: SplitPanelSize,
   ): void {
     const previousSize = record.panelSize;
@@ -422,7 +423,7 @@ export class SplitWindowController<
     const index = stack.insert(ref);
     try {
       this.ensureMounted(record);
-      state.handle ??= this.engine.createTab(content, this.tabState(ref), ref, adapterOptions);
+      state.handle ??= this.engine.createTab(entry.content, this.tabState(ref), ref, entry.options);
       this.engine.attach(state.handle, record, index);
     } catch (error) {
       stack.remove(ref);
@@ -445,8 +446,7 @@ export class SplitWindowController<
         panelKey: record.panelKey!,
         reason: 'open',
       });
-    if (ref.isOpen && ((options.activate ?? this.config.activate) || wasEmpty))
-      this.activateRef(ref);
+    if (ref.isOpen && ((activate ?? this.config.activate) || wasEmpty)) this.activateRef(ref);
     this.emitChange(record.key);
   }
 

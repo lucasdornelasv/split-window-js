@@ -1,4 +1,4 @@
-import type { SplitWindowRef } from '../controller/split-window-ref.js';
+import type { SplitWindowRef } from '../manager/split-window-ref.js';
 import { TabGroupResolver } from '../numbering/tab-group-resolver.js';
 
 /**

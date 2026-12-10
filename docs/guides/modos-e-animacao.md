@@ -391,9 +391,9 @@ manager.containerTransitions.subscribe(({ key, phase, state, progress }) => ...)
 // phase: 'show' | 'hide' | 'attention'; state: 'start' | 'running' | 'done' | 'cancelled'
 ```
 
-## Engine e controller customizados
+## Engine e Manager customizados
 
-Tudo é provider. Para trocar a engine ou o controller por uma subclasse:
+O provider aceita subclasses da engine e do Manager.
 
 ```ts
 @Injectable()
@@ -404,13 +404,16 @@ class MinhaEngine extends AngularSplitEngine {
   }
 }
 
-provideSplitWindows({ engine: MinhaEngine, controller: MeuController });
+@Injectable()
+class MeuManager extends SplitWindowManager {}
+
+provideSplitWindows({ engine: MinhaEngine, manager: MeuManager });
 ```
 
 ## Regras
 
 - `inline` no body lança `SplitInvalidOptionError`, e nomes de modo desconhecidos lançam no registro do container. Nomes de motor não: o motor pode ser registrado depois. Se o nome ainda não existir na hora da transição, o erro vai para o console e a transição usa o noop.
-- O host de um container `push`/`overlay` é estilizado (tamanho 0, `flex: 0 0 auto`, `position: relative` se estático) assim que o controller existe. Os estilos são desfeitos ao desregistrar.
+- O host de um container `push`/`overlay` é estilizado (tamanho 0, `flex: 0 0 auto`, `position: relative` se estático) assim que o Manager existe. Os estilos são desfeitos ao desregistrar.
 - No `push` do body, layouts com filhos em `height: 100vh` não encolhem com o padding: aponte `pushTarget` para o shell da app ou use `var(--split-body-offset-right)` nos elementos `fixed`.
 - Tela cheia funciona em qualquer layout: os estilos inline da expansão prevalecem e são removidos ao restaurar.
 

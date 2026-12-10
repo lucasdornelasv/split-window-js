@@ -10,7 +10,6 @@ import {
   SPLIT_BODY_SIDES,
   bodyContainerKey,
   bodySideOf,
-  mergeBackdrop,
   type ContainerState,
   type SplitBodyContainerOptions,
   type SplitBodyContainersConfig,
@@ -36,17 +35,17 @@ type AnyContainerOptions<THost> = SplitContainerOptions<THost> & SplitBodyContai
 
 /**
  * Record of a container: its configuration, kept by the registry. The runtime fields
- * (`open`, `expanded`, `mounted`, `stack`) are written only by the controller. The engine
+ * (`open`, `expanded`, `mounted`, `stack`) are written only by the manager. The engine
  * sees it as a read-only `ContainerState`.
  */
 export class ContainerRecord<THost = unknown> implements ContainerState<THost> {
-  /** @internal Written by the controller. */
+  /** @internal Written by the manager. */
   open = false;
-  /** @internal Written by the controller. */
+  /** @internal Written by the manager. */
   expanded = false;
-  /** @internal Written by the controller. */
+  /** @internal Written by the manager. */
   mounted = false;
-  /** @internal Created by the controller on the first tab opened or moved to the container. */
+  /** @internal Created by the manager on the first tab opened or moved to the container. */
   stack: SplitContainerStack | null = null;
 
   constructor(
@@ -129,7 +128,7 @@ export class ContainerRecord<THost = unknown> implements ContainerState<THost> {
   }
 }
 
-/** @internal Events the controller listens to. */
+/** @internal Events the manager listens to. */
 export type RegistryEvent<THost> =
   | { type: 'registered'; record: ContainerRecord<THost> }
   | { type: 'removing'; record: ContainerRecord<THost> }
@@ -137,8 +136,8 @@ export type RegistryEvent<THost> =
 
 /**
  * Configuration of the containers: registered containers, body containers and the default
- * container. It only stores; opening, closing and expanding are done by the controller.
- * The registry never depends on the controller.
+ * container. It only stores; opening, closing and expanding are done by the manager.
+ * The registry is independent of the manager.
  */
 export class SplitContainerRegistry<THost = unknown> {
   private readonly containers = new Map<string, ContainerRecord<THost>>();
@@ -150,7 +149,9 @@ export class SplitContainerRegistry<THost = unknown> {
   /** @internal */
   readonly _events = new Subject<RegistryEvent<THost>>();
 
-  constructor(readonly modeResolver = new SplitModeResolver()) {}
+  constructor(readonly modeResolver = new SplitModeResolver()) {
+    modeResolver.validateDefaults();
+  }
 
   /** Registers or replaces a custom mode in the catalog shared by this registry. */
   registerMode(key: string, mode: SplitModeInput, options?: { name?: string }): void {
@@ -176,6 +177,7 @@ export class SplitContainerRegistry<THost = unknown> {
     kind: 'custom' | 'body',
     side: SplitBodySide | null,
     options: AnyContainerOptions<THost>,
+    local: AnyContainerOptions<THost>,
   ): void {
     const size = options.panel?.defaultSize;
     if (typeof size === 'string' && !Object.hasOwn(options.panel?.sizes ?? {}, size))
@@ -199,17 +201,14 @@ export class SplitContainerRegistry<THost = unknown> {
         (typeof item.name !== 'string' || !item.name.trim())
       )
         throw new SplitInvalidOptionError('allowedModes.name', item.name, 'texto não vazio');
-      const { mode } = this.modeResolver.select({
+      const input = typeof item === 'string' ? item : item.mode;
+      const selection = this.modeResolver.select({
         key,
         kind,
         side,
-        options: {
-          ...options,
-          mode: typeof item === 'string' ? item : item.mode,
-        },
+        options: { ...local, mode: input },
       });
-      if (key === 'body-dialog' && mode.layout !== 'dialog')
-        throw new SplitInvalidOptionError('allowedModes', item, 'modo com layout dialog');
+      this.modeResolver.rememberAlternative(options, input, selection);
     }
   }
 
@@ -262,6 +261,7 @@ export class SplitContainerRegistry<THost = unknown> {
       throw new SplitInvalidOptionError('useBodyContainers', cfg, 'objeto');
     }
     validateContainerOptions(cfg.defaults, 'defaults.', 'body');
+    this.modeResolver.validate(cfg.defaults?.mode, 'body', 'defaults.mode');
     const enabled = new Map<SplitBodyPlacement, AnyContainerOptions<THost>>();
     for (const side of BODY_PLACEMENTS) {
       const value = cfg[side];
@@ -271,6 +271,7 @@ export class SplitContainerRegistry<THost = unknown> {
       }
       const own = value === true ? {} : value;
       validateContainerOptions(own, `${side}.`, 'body');
+      this.modeResolver.validate(own.mode, 'body', `${side}.mode`);
       const options = this.configureOptions(
         bodyContainerKey(side),
         'body',
@@ -279,20 +280,10 @@ export class SplitContainerRegistry<THost = unknown> {
           ...cfg.defaults,
           ...(side === 'dialog' && { mode: 'dialog' }),
           ...own,
-          ...((cfg.defaults?.tabs || own.tabs) && {
-            tabs: {
-              ...cfg.defaults?.tabs,
-              ...(own.maxTabs !== undefined && { max: own.maxTabs }),
-              ...(own.onFull !== undefined && { onFull: own.onFull }),
-              ...(own.onReject !== undefined && { onReject: own.onReject }),
-              ...own.tabs,
-            },
-          }),
-          ...(cfg.defaults?.stack &&
-            own.stack && { stack: { ...cfg.defaults.stack, ...own.stack } }),
-          ...(own.backdrop !== undefined && {
-            backdrop: mergeBackdrop(cfg.defaults?.backdrop, own.backdrop),
-          }),
+          ...mergeModeSettings<THost>(
+            pickModeSettings<THost>(cfg.defaults),
+            pickModeSettings<THost>(own),
+          ),
         },
       );
       enabled.set(side, options);
@@ -330,31 +321,25 @@ export class SplitContainerRegistry<THost = unknown> {
     if (cfg.default) this.defaultKey = bodyContainerKey(cfg.default);
   }
 
-  /** Lets adapters resolve defaults on the final options before publishing a record. */
+  /** Produces the options used by the manager and remembers the selected presentation. */
   protected configureOptions(
     key: string,
     kind: 'custom' | 'body',
     side: SplitBodySide | null,
-    options: AnyContainerOptions<THost>,
+    local: AnyContainerOptions<THost>,
   ): AnyContainerOptions<THost> {
-    const selected = this.modeResolver.select({ key, kind, side, options: { ...options } });
-    const dialog = selected.mode.layout === 'dialog';
-    if (key === 'body-dialog' && !dialog)
-      throw new SplitInvalidOptionError('dialog.mode', options.mode, 'modo com layout dialog');
-    const { closeWhenEmpty, ...settings } = mergeModeSettings(
-      dialog ? { tabs: { enabled: false }, stack: { enabled: true } } : {},
-      selected.settings,
-      pickModeSettings(options),
-    );
-    const configured = {
-      ...options,
-      ...settings,
-      ...(kind === 'body' && { closeWhenEmpty: true }),
-      ...(closeWhenEmpty !== undefined && { closeWhenEmpty }),
-    };
-    this.modeResolver.remember(configured, selected, options);
-    validateContainerOptions(configured, '', kind);
-    this.validatePanelDefaults(key, kind, side, configured);
+    const prefix = kind === 'body' ? `${side ?? 'dialog'}.` : '';
+    this.modeResolver.validate(local.mode, kind, `${prefix}mode`);
+    const selected = this.modeResolver.select({ key, kind, side, options: { ...local } });
+    const settings = this.modeResolver.settingsFor(kind, selected, local);
+    const configured = { ...local, ...settings };
+    if (kind === 'body') {
+      delete configured.side;
+      delete configured.closedDropZoneAnchor;
+    }
+    validateContainerOptions(configured, prefix, kind);
+    this.validatePanelDefaults(key, kind, side, configured, local);
+    this.modeResolver.remember(configured, selected, local);
     return configured;
   }
 
@@ -473,7 +458,7 @@ export class SplitContainerRegistry<THost = unknown> {
   }
 
   private remove(record: ContainerRecord<THost>): void {
-    // The controller closes the tabs while the record still exists.
+    // The manager closes the tabs while the record still exists.
     this._events.next({ type: 'removing', record });
     this.containers.delete(record.key);
     if (this.defaultKey === record.key) this.defaultKey = null;

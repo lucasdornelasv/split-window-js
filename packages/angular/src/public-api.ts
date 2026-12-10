@@ -4,7 +4,6 @@
  */
 export { provideSplitWindows, provideSplitAnimationEngines } from './lib/provide-split-windows';
 export { SplitWindowManager } from './lib/manager/split-window-manager';
-export { SplitWindowController } from './lib/controller/split-window-controller';
 export { splitAnimationEngineRegistryFactory } from './lib/animation/split-animation-engine-registry';
 export { SplitContainerRegistry } from './lib/registry/split-container-registry';
 export { SplitActiveWindow } from './lib/active-window/split-active-window';

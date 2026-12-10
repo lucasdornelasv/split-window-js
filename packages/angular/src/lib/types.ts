@@ -3,6 +3,7 @@ import type {
   SplitBodyContainerOptions as CoreBodyContainerOptions,
   SplitBodyContainersConfig as CoreBodyContainersConfig,
   SplitBodySide,
+  SplitContainerDefaultsConfig as CoreContainerDefaultsConfig,
   AnimationDescriptor,
   SplitContainerOptions as CoreContainerOptions,
   SplitExpandOptions as CoreExpandOptions,
@@ -12,7 +13,7 @@ import type {
 } from '@split-window/core';
 import type { SplitActiveWindow } from './active-window/split-active-window';
 import type { SplitAnimationInput } from './animation/animation-engine';
-import type { SplitWindowController } from './controller/split-window-controller';
+import type { SplitWindowManager } from './manager/split-window-manager';
 import type { AngularSplitEngine } from './engine/angular-split-engine';
 import type {
   SplitClassInput,
@@ -114,10 +115,7 @@ export interface SplitContainerDefaults extends SplitModeSettings, SplitContaine
 export type SplitBodyContainerDefaults = SplitContainerDefaults;
 
 /** `containerDefaults` of `provideSplitWindows()`: for every container, then per kind. */
-export interface SplitContainerDefaultsConfig extends SplitContainerDefaults {
-  custom?: SplitContainerDefaults;
-  body?: SplitBodyContainerDefaults;
-}
+export type SplitContainerDefaultsConfig = CoreContainerDefaultsConfig<HTMLElement, Document>;
 
 /**
  * Texts of the library: an object, or a factory that returns it. The factory runs once, in
@@ -160,6 +158,6 @@ export interface SplitWindowAngularConfig extends Omit<SplitWindowConfigInput, '
   animations?: Record<string, AnimationDescriptor<HTMLElement>>;
   /** A subclass of `AngularSplitEngine` to use instead of it. */
   engine?: Type<AngularSplitEngine>;
-  /** A subclass of `SplitWindowController` to use instead of it. */
-  controller?: Type<SplitWindowController>;
+  /** A subclass of `SplitWindowManager` to use instead of it. */
+  manager?: Type<SplitWindowManager>;
 }

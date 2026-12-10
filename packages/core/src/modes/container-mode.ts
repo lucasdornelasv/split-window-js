@@ -30,7 +30,7 @@ export interface SplitContainerPosition {
 }
 
 /** Container options that a mode can supply as defaults. */
-export interface SplitModeSettings<T extends SplitStyledElement = any> extends Pick<
+export interface SplitModeSettings<T = any> extends Pick<
   SplitContainerOptions<T>,
   | 'name'
   | 'tabs'
@@ -481,9 +481,7 @@ const SETTING_KEYS = [
 ] as const;
 
 /** Only the settings of an object (mode definition or container options). */
-export function pickModeSettings<T extends SplitStyledElement = any>(
-  source: object | null | undefined,
-): SplitModeSettings<T> {
+export function pickModeSettings<T = any>(source: object | null | undefined): SplitModeSettings<T> {
   const result: Record<string, unknown> = {};
   if (!source) return result;
   for (const key of SETTING_KEYS) {
@@ -497,7 +495,7 @@ export function pickModeSettings<T extends SplitStyledElement = any>(
  * Merges settings, later layers first: scalars are replaced, classes are added and
  * animation options are merged key by key.
  */
-export function mergeModeSettings<T extends SplitStyledElement = any>(
+export function mergeModeSettings<T = any>(
   ...layers: SplitModeSettings<T>[]
 ): SplitModeSettings<T> {
   const result: SplitModeSettings<T> = {};

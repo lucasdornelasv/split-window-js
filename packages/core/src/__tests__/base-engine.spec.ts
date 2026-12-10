@@ -5,7 +5,7 @@ import {
   SplitAnimationEngineRegistry,
   type SplitAnimationContext,
 } from '../animation/animation-engine.js';
-import { SplitWindowController } from '../controller/split-window-controller.js';
+import { SplitWindowManager } from '../manager/split-window-manager.js';
 import {
   BaseSplitWindowEngine,
   type SplitTransitionPlan,
@@ -111,7 +111,7 @@ class MemoryEngine extends BaseSplitWindowEngine<string, Host, unknown, string> 
     return this.tabs.get(handle as string) ?? null;
   }
   get ctrl() {
-    return this.controller;
+    return this.manager;
   }
 }
 
@@ -140,10 +140,10 @@ class ControlledAnimation extends SplitAnimationEngine<string> {
 function setup() {
   const registry = new SplitContainerRegistry<Host>();
   const engine = new MemoryEngine();
-  const controller = new SplitWindowController<string, Host>(registry, engine);
+  const controller = new SplitWindowManager<string, Host>(registry, engine);
   registry.registerContainer('a', host(), { closeWhenEmpty: true });
   const events: string[] = [];
-  engine.transitions.subscribe((e) =>
+  controller.containerTransitions.subscribe((e) =>
     events.push(`${e.phase}:${e.state}${e.progress === undefined ? '' : `:${e.progress}`}`),
   );
   return { registry, engine, controller, events };

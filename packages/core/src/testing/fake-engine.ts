@@ -1,5 +1,5 @@
-import type { SplitWindowController } from '../controller/split-window-controller.js';
-import type { SplitWindowRef } from '../controller/split-window-ref.js';
+import type { SplitWindowManager } from '../manager/split-window-manager.js';
+import type { SplitWindowRef } from '../manager/split-window-ref.js';
 import type { SplitWindowEngine } from '../engine/split-window-engine.js';
 import type { ContainerState, TabState } from '../model/types.js';
 
@@ -54,21 +54,21 @@ export class FakeSplitEngine<TContent = unknown, THost = unknown> implements Spl
   deferDestroy = false;
   private readonly pendingDestroys: (() => void)[] = [];
   /** Controller connected through `connect`. */
-  controller: SplitWindowController<TContent, THost, unknown> | null = null;
+  manager: SplitWindowManager<TContent, THost, unknown> | null = null;
   /** Keys given to `prepareContainer` / `releaseContainer`, in order. */
   readonly prepared: string[] = [];
   readonly released: string[] = [];
 
   get connected(): boolean {
-    return this.controller !== null;
+    return this.manager !== null;
   }
 
-  connect(controller: SplitWindowController<TContent, THost, unknown>): void {
-    this.controller = controller;
+  connect(manager: SplitWindowManager<TContent, THost, unknown>): void {
+    this.manager = manager;
   }
 
   disconnect(): void {
-    this.controller = null;
+    this.manager = null;
   }
 
   prepareContainer(container: ContainerState<THost>): void {

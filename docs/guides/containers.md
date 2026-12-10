@@ -44,7 +44,7 @@ ngOnDestroy(): void {
 - Registrar uma chave já registrada lança `SplitDuplicateContainerError` (desregistre antes para trocar o host). Chaves `body-*` são reservadas (`SplitReservedContainerKeyError`).
 - Desregistrar o container padrão faz o padrão voltar a ser o primeiro container que restou.
 - `setDefaultContainer(null)` remove a escolha explícita e volta ao padrão automático. `getDefaultContainer()` devolve o padrão em vigor (explícito ou automático) e `null` só enquanto nenhum container está configurado; `hasExplicitDefaultContainer()` diz se ele foi escolhido.
-- `provideSplitWindows({ containerDefaults })` define padrões compartilhados, como `tabs`, `stack`, `openPreference`, `closeWhenEmpty`, `closedDropZone`, `expand` e `backdrop`. `containerDefaults.custom` e `containerDefaults.body` aplicam padrões por tipo. As configurações do modo ficam acima desses padrões e as opções do Container têm prioridade final. As opções de exibição seguem a precedência do [guia de modos](modos-e-animacao.md).
+- `provideSplitWindows({ containerDefaults })` define padrões compartilhados, como `tabs`, `stack`, `openPreference`, `closeWhenEmpty`, `closedDropZone`, `expand` e `backdrop`. Veja a [precedência dos padrões](#precedência-dos-padrões).
 - `name` é o nome de exibição cadastrado para o Container. `label` identifica a zona de soltura e fornece o nome acessível do diálogo. Ambos usam a chave como padrão. `closeWhenEmpty` é `false` por padrão nos Containers da aplicação com os layouts `inline`, `push` e `overlay`. Um Painel vazio nesses Containers exibe o texto `labels.emptyContainer`.
 - Consultas: `hasContainer(key)`, `getContainerKeys()`, `isContainerOpen(key)`.
 
@@ -111,6 +111,18 @@ manager.open(NotaComponent, {
 ```
 
 Passe `options` em `[splitContainerOptions]` ou no registro por código. Em Containers laterais o tamanho define a largura. Em topo ou rodapé, define a altura. Um tamanho personalizado pode atualizar só uma dimensão. Um preset aplica as dimensões que ele define.
+
+## Precedência dos padrões
+
+O registry do core resolve as opções do Container na seguinte ordem, da menor para a maior prioridade.
+
+1. `containerDefaults` global.
+2. Padrões do tipo em `containerDefaults.custom` ou `containerDefaults.body`.
+3. Configuração do modo inicial.
+4. `useBodyContainers().defaults`, para os lados do body.
+5. Opções locais do Container.
+
+As opções de abas, pilha e backdrop são mescladas, e os presets de tamanho são combinados por nome. Cada lado do body pode acrescentar um preset e usar os presets definidos nas camadas anteriores. A validação de um modo alternativo resolve a apresentação que será aplicada ao Painel quando o usuário escolher aquele modo.
 
 ## Bloqueio de rolagem
 

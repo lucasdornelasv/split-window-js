@@ -29,9 +29,9 @@ export const appConfig: ApplicationConfig = {
 };
 ```
 
-Para configurar em tempo de execução, injete o `SplitContainerRegistry` (por exemplo num `provideAppInitializer`) e chame `useBodyContainers(...)` ou `registerContainer(...)`. O registry pode ser injetado sozinho na inicialização, sem criar o manager. Ele só guarda configuração: abrir, fechar e tela cheia são do controller (`SplitWindowController`), exposto pelo manager.
+Para configurar em tempo de execução, injete o `SplitContainerRegistry` (por exemplo num `provideAppInitializer`) e chame `useBodyContainers(...)` ou `registerContainer(...)`. O registry pode ser injetado sozinho na inicialização, sem criar o manager. O core aplica os padrões e as validações do registro. O `SplitWindowManager` gerencia abertura, fechamento e tela cheia.
 
-Tudo é provider e pode ser trocado por uma subclasse: `provideSplitWindows({ engine: MinhaEngine, controller: MeuController })`. Modos com padrões sobrescrevíveis por container (`inline`, `push`, `overlay`, `dialog`, registrados, por classe ou função), motores de animação (`@split-window/css-animation`, `@split-window/keyframes-animation`) e o fechamento sincronizado da última aba estão em [Modos e animação](../../docs/guides/modos-e-animacao.md).
+Tudo é provider e pode ser trocado por uma subclasse: `provideSplitWindows({ engine: MinhaEngine, manager: MeuManager })`. Modos com padrões sobrescrevíveis por container (`inline`, `push`, `overlay`, `dialog`, registrados, por classe ou função), motores de animação (`@split-window/css-animation`, `@split-window/keyframes-animation`) e o fechamento sincronizado da última aba estão em [Modos e animação](../../docs/guides/modos-e-animacao.md).
 
 ## Abrir um componente ou template
 
@@ -71,18 +71,18 @@ abrirNota() { this.manager.open(this.nota(), { title: 'Nota' }); }
 
 ### `SplitWindowManager`
 
-| Membro                                                                         | Descrição                                                                        |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `open(content, options?)`                                                      | Abre um componente (`Type<T>`) ou `TemplateRef`. Devolve `SplitWindowRef<T>`.    |
-| `dismissAll({ containerKey?, reason?, force? })`                               | Fechar tudo sequencial. Resolve com `{ closed, kept }`.                          |
-| `hasOpenWindows(containerKey?)`                                                | Se há abas abertas (num container ou em qualquer um).                            |
-| `getTabs(containerKey)`                                                        | Abas de um container, na ordem da barra.                                         |
-| `expandContainer(key)` / `restoreContainer(key)`                               | Tela cheia de um container (pelo controller; o registry só guarda configuração). |
-| `isContainerOpen(key)` / `isContainerExpanded(key)` / `getExpandedContainer()` | Estado dos containers.                                                           |
-| `containerStateChanged`                                                        | Container aberto, fechado, expandido ou restaurado.                              |
-| `containerTransitions`                                                         | Transições de abrir/fechar (`start`, `running`, `done`, `cancelled`).            |
-| `registry`                                                                     | O mesmo `SplitContainerRegistry` injetável.                                      |
-| `tabMoved`, `tabRejected`                                                      | Eventos globais de movimentação e de rejeição por limite.                        |
+| Membro                                                                         | Descrição                                                                     |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `open(content, options?)`                                                      | Abre um componente (`Type<T>`) ou `TemplateRef`. Devolve `SplitWindowRef<T>`. |
+| `dismissAll({ containerKey?, reason?, force? })`                               | Fechar tudo sequencial. Resolve com `{ closed, kept }`.                       |
+| `hasOpenWindows(containerKey?)`                                                | Se há abas abertas (num container ou em qualquer um).                         |
+| `getTabs(containerKey)`                                                        | Abas de um container, na ordem da barra.                                      |
+| `expandContainer(key)` / `restoreContainer(key)`                               | Tela cheia de um container.                                                   |
+| `isContainerOpen(key)` / `isContainerExpanded(key)` / `getExpandedContainer()` | Estado dos containers.                                                        |
+| `containerStateChanged`                                                        | Container aberto, fechado, expandido ou restaurado.                           |
+| `containerTransitions`                                                         | Transições de abrir/fechar (`start`, `running`, `done`, `cancelled`).         |
+| `registry`                                                                     | O mesmo `SplitContainerRegistry` injetável.                                   |
+| `tabMoved`, `tabRejected`                                                      | Eventos globais de movimentação e de rejeição por limite.                     |
 
 ## Opções de abertura (`SplitWindowOptions`)
 

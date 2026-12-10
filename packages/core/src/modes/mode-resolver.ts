@@ -8,6 +8,7 @@ import {
   type SplitWindowConfig,
   type SplitPanelGestures,
 } from '../model/types.js';
+import { validateContainerOptions } from '../model/validation.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
 import {
   normalizeAnimation,
@@ -38,6 +39,15 @@ export interface SplitModeDefaults<
   D = any,
 > extends SplitModeSettings<T> {
   mode?: SplitModeInput<T, D>;
+}
+
+/** Container defaults shared by all registrations, with optional per-kind overrides. */
+export interface SplitContainerDefaultsConfig<
+  T extends SplitStyledElement = any,
+  D = any,
+> extends SplitModeDefaults<T, D> {
+  custom?: SplitModeDefaults<T, D>;
+  body?: SplitModeDefaults<T, D>;
 }
 
 interface SelectedMode<T extends SplitStyledElement, D> {
@@ -85,16 +95,17 @@ const isLayout = (value: unknown): value is SplitContainerLayout =>
 export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
   constructor(
     private readonly config: Pick<SplitWindowConfig, 'bodySize'> = { bodySize: '420px' },
-    private readonly defaults: SplitModeDefaults<T, D> & {
-      custom?: SplitModeDefaults<T, D>;
-      body?: SplitModeDefaults<T, D>;
-    } = {},
+    private readonly defaults: SplitContainerDefaultsConfig<T, D> = {},
     private readonly createMode: (type: SplitModeClass<T, D>) => SplitContainerMode<T, D> = (
       type,
     ) => new type(),
   ) {}
   private readonly named = new Map<string, { input: SplitModeInput<T, D>; name: string }>();
   private readonly selections = new WeakMap<object, SelectedMode<T, D>>();
+  private readonly alternatives = new WeakMap<
+    object,
+    Map<SplitModeInput<T, D>, SelectedMode<T, D>>
+  >();
   private readonly localSettings = new WeakMap<object, object>();
   private readonly instances = new Map<SplitModeClass<T, D>, SplitContainerMode<T, D>>();
   private readonly builtins: Record<SplitContainerLayout, SplitContainerMode<T, D>> = {
@@ -156,22 +167,79 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
     }
   }
 
-  /** Resolves the mode before the registry applies its behavior defaults. */
+  /** Checks defaults before registrations exist. Named modes are resolved at registration. */
+  validateDefaults(): void {
+    validateContainerOptions(this.defaults, 'containerDefaults.');
+    validateContainerOptions(this.defaults.custom, 'containerDefaults.custom.');
+    validateContainerOptions(this.defaults.body, 'containerDefaults.body.', 'body');
+  }
+
+  /** Resolves a mode, including the same defaults for factories at registration and at selection. */
   select(ctx: SplitModeResolveContext): SelectedMode<T, D> {
-    const { kind, options } = ctx;
-    const defaults = mergeDefaults(this.defaults, this.defaults[kind]);
+    const { key, kind, options } = ctx;
+    const defaults = this.defaultsFor(kind);
     const input =
       (options['mode'] as SplitModeInput<T, D> | undefined) ??
       defaults.mode ??
       (kind === 'body' ? 'overlay' : 'inline');
-    const mode = this.resolveMode(input, ctx, new Set());
-    if (kind === 'body' && mode.layout === 'inline') this.inlineOnBody(`${ctx.key}.mode`);
+    const mode = this.resolveMode(
+      input,
+      {
+        ...ctx,
+        options: {
+          ...defaults,
+          ...options,
+          ...mergeModeSettings(defaults, pickModeSettings<T>(options)),
+        },
+      },
+      new Set(),
+    );
+    if (kind === 'body' && mode.layout === 'inline') this.inlineOnBody(`${key}.mode`);
+    if (key === 'body-dialog' && mode.layout !== 'dialog') {
+      throw new SplitInvalidOptionError('dialog.mode', input, 'modo com layout dialog');
+    }
     return { mode, settings: mode.settings() };
+  }
+
+  /** Applies the same precedence when registering and when rendering a Panel. */
+  settingsFor(
+    kind: 'custom' | 'body',
+    selection: SelectedMode<T, D>,
+    local: object,
+  ): SplitModeSettings<T> {
+    const dialog = selection.mode.layout === 'dialog';
+    return mergeModeSettings(
+      kind === 'body' ? { closeWhenEmpty: true } : {},
+      this.defaultsFor(kind),
+      dialog ? { tabs: { enabled: false }, stack: { enabled: true } } : {},
+      selection.settings,
+      pickModeSettings<T>(local),
+    );
+  }
+
+  private defaultsFor(kind: 'custom' | 'body'): SplitModeDefaults<T, D> {
+    const defaults = mergeDefaults(this.defaults, this.defaults[kind]);
+    if (kind === 'custom') return defaults;
+    const { side: _side, closedDropZoneAnchor: _anchor, ...body } = defaults;
+    void _side;
+    void _anchor;
+    return body;
   }
 
   remember(options: object, selection: SelectedMode<T, D>, local = options): void {
     this.selections.set(options, selection);
     this.localSettings.set(options, local);
+  }
+
+  /** Keeps the validated alternative so mounting a Panel uses exactly that selection. */
+  rememberAlternative(
+    options: object,
+    input: SplitModeInput<T, D>,
+    selection: SelectedMode<T, D>,
+  ): void {
+    let entries = this.alternatives.get(options);
+    if (!entries) this.alternatives.set(options, (entries = new Map()));
+    entries.set(input, selection);
   }
 
   /** Resolves settings and animation for the mode selected by the registry. */
@@ -182,21 +250,17 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
     const local = this.localSettings.get(options) ?? options;
     const selected =
       container.panelMode !== undefined
-        ? this.select({
+        ? (this.alternatives.get(options)?.get(container.panelMode) ??
+          this.select({
             key,
             kind,
             side: bodySide,
             options: { ...local, mode: container.panelMode },
-          })
+          }))
         : (this.selections.get(options) ?? this.select({ key, kind, side: bodySide, options }));
     const { mode } = selected;
     const layout = mode.layout;
-    const defaults = mergeDefaults(this.defaults, this.defaults[kind]);
-    const settings = mergeModeSettings(
-      pickModeSettings(defaults),
-      selected.settings,
-      pickModeSettings(local),
-    );
+    const settings = this.settingsFor(kind, selected, local);
     const side: SplitBodySide = bodySide ?? settings.side ?? 'right';
     const panelDefaults = settings.panel;
     const defaultSize = panelDefaults?.defaultSize;

@@ -15,7 +15,7 @@ import { CdkDropList, type CdkDrag, type CdkDragDrop } from '@angular/cdk/drag-d
 import { filter } from 'rxjs';
 import type { SplitContainerView, SplitWindowRef } from '@split-window/core';
 import { contentListId, type SplitDropListData } from '../engine/angular-split-engine';
-import { SplitWindowController } from '../controller/split-window-controller';
+import { SplitWindowManager } from '../manager/split-window-manager';
 import { AngularSplitEngine } from '../engine/angular-split-engine';
 import { SPLIT_WINDOW_CONFIG } from '../tokens';
 import { SplitTabStripComponent } from './split-tab-strip.component';
@@ -59,7 +59,7 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
   `,
 })
 export class SplitContainerComponent implements OnInit {
-  private readonly controller = inject(SplitWindowController);
+  private readonly manager = inject(SplitWindowManager);
   private readonly engine = inject(AngularSplitEngine);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -79,19 +79,19 @@ export class SplitContainerComponent implements OnInit {
 
   readonly enterPredicate = (drag: CdkDrag<SplitWindowRef>): boolean =>
     drag.data.panelKey !== this.view()?.container.panelKey &&
-    this.controller.canDrop(drag.data, this.containerKey());
+    this.manager.canDrop(drag.data, this.containerKey());
 
   ngOnInit(): void {
     const key = this.containerKey();
-    const { controller, engine } = this;
+    const { manager, engine } = this;
     this.refresh();
-    const subscription = controller.changes.pipe(filter((k) => k === key)).subscribe(() => {
+    const subscription = manager.changes.pipe(filter((k) => k === key)).subscribe(() => {
       if (!this.frozen) {
         this.refresh();
         const view = this.view();
         if (view) engine.syncContentAccessibility(key, view.showTabs !== false, view.tabs);
       }
-      const container = controller.registry._get(key);
+      const container = manager.registry._get(key);
       if (container) engine.applyContainerOptions(container);
     });
     this.destroyRef.onDestroy(() => subscription.unsubscribe());
@@ -115,7 +115,7 @@ export class SplitContainerComponent implements OnInit {
     if (view.container.expanded) {
       if (expand && expand.restoreOnEscape === false) return;
       event.preventDefault();
-      this.controller.restoreContainer(view.key);
+      this.manager.restoreContainer(view.key);
       this.host.nativeElement.focus({ preventScroll: true });
       return;
     }
@@ -142,6 +142,6 @@ export class SplitContainerComponent implements OnInit {
   }
 
   private refresh(): void {
-    this.view.set(this.controller.getContainerView(this.containerKey()));
+    this.view.set(this.manager.getContainerView(this.containerKey()));
   }
 }

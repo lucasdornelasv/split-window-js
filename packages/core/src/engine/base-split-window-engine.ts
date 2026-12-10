@@ -7,8 +7,8 @@ import {
   type SplitAnimationEngine,
   type SplitAnimationPhase,
 } from '../animation/animation-engine.js';
-import type { SplitWindowController } from '../controller/split-window-controller.js';
-import type { SplitWindowRef } from '../controller/split-window-ref.js';
+import type { SplitWindowManager } from '../manager/split-window-manager.js';
+import type { SplitWindowRef } from '../manager/split-window-ref.js';
 import type { ContainerState, TabState } from '../model/types.js';
 import { isPromiseLike } from '../utils/promise.js';
 import type { SplitWindowEngine, TabHandle } from './split-window-engine.js';
@@ -78,8 +78,7 @@ export abstract class BaseSplitWindowEngine<
   TAdapterOptions = unknown,
   TElement = THost,
 > implements SplitWindowEngine<TContent, THost, TAdapterOptions> {
-  private connectedController: SplitWindowController<TContent, THost, TAdapterOptions> | null =
-    null;
+  private connectedManager: SplitWindowManager<TContent, THost, TAdapterOptions> | null = null;
   private readonly running = new Map<string, RunningTransition<THost>>();
   private readonly deferred = new Map<string, (() => void)[]>();
   private readonly transitionsSubject = new Subject<SplitContainerTransitionEvent>();
@@ -94,27 +93,27 @@ export abstract class BaseSplitWindowEngine<
   readonly transitions: Observable<SplitContainerTransitionEvent> =
     this.transitionsSubject.asObservable();
 
-  connect(controller: SplitWindowController<TContent, THost, TAdapterOptions>): void {
-    this.connectedController = controller;
+  connect(manager: SplitWindowManager<TContent, THost, TAdapterOptions>): void {
+    this.connectedManager = manager;
   }
 
   disconnect(): void {
     for (const key of [...this.running.keys()]) this.completeTransition(key, true);
     this.transitionsSubject.complete();
-    this.connectedController = null;
+    this.connectedManager = null;
   }
 
-  /** The controller this engine belongs to. Throws before `connect`. */
-  protected get controller(): SplitWindowController<TContent, THost, TAdapterOptions> {
-    if (!this.connectedController) {
-      throw new Error('[split-window] engine used before being connected to a controller');
+  /** The manager this engine belongs to. Throws before `connect`. */
+  protected get manager(): SplitWindowManager<TContent, THost, TAdapterOptions> {
+    if (!this.connectedManager) {
+      throw new Error('[split-window] engine used before being connected to a manager');
     }
-    return this.connectedController;
+    return this.connectedManager;
   }
 
-  /** Whether a controller is connected. */
+  /** Whether a manager is connected. */
   protected get isConnected(): boolean {
-    return this.connectedController !== null;
+    return this.connectedManager !== null;
   }
 
   // ------------------------------------------------------------ rendering (adapter)

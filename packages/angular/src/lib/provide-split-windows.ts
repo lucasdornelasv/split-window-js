@@ -8,7 +8,6 @@ import {
   type SplitWindowLabels,
 } from '@split-window/core';
 import { splitAnimationEngineRegistryFactory } from './animation/split-animation-engine-registry';
-import { SplitWindowController } from './controller/split-window-controller';
 import { AngularSplitEngine } from './engine/angular-split-engine';
 import { SplitWindowManager } from './manager/split-window-manager';
 import { SplitModeResolver } from './modes/mode-resolver';
@@ -25,7 +24,7 @@ import type { SplitWindowAngularConfig } from './types';
 
 /**
  * Registers SplitWindow. Every piece is a provider, so it can be replaced with a subclass:
- * the engine (`engine`), the controller (`controller`), or any of them with your own
+ * the engine (`engine`), the manager (`manager`), or any of them with your own
  * provider for the same class. The services are created the first time something injects
  * them, so an app can inject only the registry in a `provideAppInitializer`.
  *
@@ -48,7 +47,7 @@ export function provideSplitWindows(config?: SplitWindowAngularConfig): Environm
     animationEngines,
     animations,
     engine,
-    controller,
+    manager,
     labels,
     bodyContainers,
     ...core
@@ -70,8 +69,7 @@ export function provideSplitWindows(config?: SplitWindowAngularConfig): Environm
     },
     { provide: SplitAnimationEngineRegistry, useFactory: splitAnimationEngineRegistryFactory },
     engine ? { provide: AngularSplitEngine, useClass: engine } : AngularSplitEngine,
-    controller ? { provide: SplitWindowController, useClass: controller } : SplitWindowController,
-    SplitWindowManager,
+    manager ? { provide: SplitWindowManager, useClass: manager } : SplitWindowManager,
     typeof labels === 'function'
       ? // Runs in the injection context of the environment injector, on first injection.
         {

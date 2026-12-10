@@ -1,4 +1,4 @@
-import { SplitWindowController } from '../controller/split-window-controller.js';
+import { SplitWindowManager } from '../manager/split-window-manager.js';
 import type { SplitWindowConfigInput, SplitWindowOptions } from '../model/types.js';
 import { SplitContainerRegistry } from '../registry/split-container-registry.js';
 import { FakeSplitEngine } from '../testing/fake-engine.js';
@@ -14,7 +14,7 @@ export function host(name = 'host'): Host {
 export function setup(config?: SplitWindowConfigInput) {
   const registry = new SplitContainerRegistry<Host>();
   const engine = new FakeSplitEngine<string, Host>();
-  const controller = new SplitWindowController<string, Host>(registry, engine, config);
+  const controller = new SplitWindowManager<string, Host>(registry, engine, config);
   const open = (options?: SplitWindowOptions, content = 'content') =>
     controller.open(content, options);
   const labels = (key: string) => controller.getTabs(key).map((ref) => ref.label);

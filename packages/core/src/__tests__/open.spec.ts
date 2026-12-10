@@ -64,8 +64,11 @@ describe('open', () => {
   it('passes adapter options to the engine', () => {
     const { registry, controller, engine } = setup();
     registry.registerContainer('a', host());
-    const ref = controller.open('c', { containerKey: 'a' }, { inputs: { x: 1 } });
-    expect(engine.tabs.get(ref.id)!.adapterOptions).toEqual({ inputs: { x: 1 } });
+    const options = { containerKey: 'a', inputs: { x: 1 } };
+    const ref = controller.open('c', options);
+    const prepared = controller.create('c', options);
+    expect(engine.tabs.get(ref.id)!.adapterOptions).toEqual(options);
+    expect(engine.tabs.get(prepared.id)!.adapterOptions).toEqual(options);
   });
 
   it('setInputData passes the inputs to the engine while the tab is open', async () => {

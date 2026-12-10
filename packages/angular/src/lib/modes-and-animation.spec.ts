@@ -21,11 +21,12 @@ import {
   provideSplitAnimationEngines,
   SplitAnimationEngineRegistry,
   splitAnimationEngineRegistryFactory,
-  SplitWindowController,
   spring,
   type ContainerState,
   provideSplitWindows,
   type SplitAnimationContext,
+  type SplitContent,
+  type SplitWindowOptions,
   type SplitContainerTransitionEvent,
   type SplitWindowAngularConfig,
 } from '../public-api';
@@ -82,11 +83,11 @@ class MarkingEngine extends AngularSplitEngine {
 }
 
 @Injectable()
-class CountingController extends SplitWindowController {
+class CountingManager extends SplitWindowManager {
   opened = 0;
-  override open(...args: Parameters<SplitWindowController['open']>) {
+  override open<T = any>(content: SplitContent<T>, options?: SplitWindowOptions) {
     this.opened++;
-    return super.open(...args);
+    return super.open(content, options);
   }
 }
 
@@ -984,15 +985,16 @@ describe('modes and animations', () => {
   });
 
   describe('dependency injection', () => {
-    it('provideSplitWindows replaces the engine and the controller with subclasses', () => {
-      setup({ engine: MarkingEngine, controller: CountingController });
+    it('provideSplitWindows replaces the engine and the manager with subclasses', () => {
+      setup({ engine: MarkingEngine, manager: CountingManager });
       expect(engine).toBeInstanceOf(MarkingEngine);
-      const controller = TestBed.inject(SplitWindowController) as CountingController;
-      expect(controller).toBeInstanceOf(CountingController);
-      expect(controller.engine).toBe(engine);
+      const customManager = TestBed.inject(SplitWindowManager) as CountingManager;
+      expect(customManager).toBe(manager);
+      expect(customManager).toBeInstanceOf(CountingManager);
+      expect(customManager.engine).toBe(engine);
       registry.registerContainer('a', hostEl());
       manager.open(Tab, { containerKey: 'a' });
-      expect(controller.opened).toBe(1);
+      expect(customManager.opened).toBe(1);
       expect(shell('a').classList).toContain('entered-by-subclass');
     });
 

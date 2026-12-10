@@ -1,4 +1,4 @@
-import type { SplitWindowRef } from '../controller/split-window-ref.js';
+import type { SplitWindowRef } from '../manager/split-window-ref.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
 import type {
   ContainerState,

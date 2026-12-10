@@ -286,7 +286,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
    */
   prepareContainer(container: ContainerState<HTMLElement>): void {
     if (!this.isBrowser || container.kind !== 'custom' || !container.host) return;
-    const currentPanel = this.controller.registry._panel(container.key);
+    const currentPanel = this.manager.registry._panel(container.key);
     if (currentPanel?.containerKey === container.key && this.shells.has(container.key)) return;
     this.prepared.get(container.key)?.stash.restore();
     const display = this.createDisplay(container);
@@ -404,7 +404,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       this.applyLayout(entry, container);
     }
     this.updateBackdropStack();
-    for (const ref of this.controller.getTabs(container.panelKey ?? container.key)) {
+    for (const ref of this.manager.getTabs(container.panelKey ?? container.key)) {
       const handle = ref._state.handle as AngularTabHandle | undefined;
       handle?.active.sync();
     }
@@ -531,9 +531,9 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const { key, entry, axis, distance, size } = drag;
     const speed = event.timeStamp - drag.lastTime < 100 ? drag.speed : 0;
     if (drag.dismiss && shouldDismissGesture(distance, size, speed)) {
-      const closed = await this.controller.dismissPanelByGesture(key, () => {
+      const closed = await this.manager.dismissPanelByGesture(key, () => {
         this.cancelPanelGesture(key);
-        if (drag.stops.length) this.controller.snapPanel(key, axis.axis, size);
+        if (drag.stops.length) this.manager.snapPanel(key, axis.axis, size);
         this.gestureExit.set(key, {
           from: gestureOffset(axis, distance),
           to: gestureOffset(axis, Math.max(size, distance) + 24),
@@ -544,7 +544,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     if (this.gesture !== drag) return;
     this.cancelPanelGesture(key);
     const stop = size !== drag.startSize ? closestStop(drag.stops, size) : undefined;
-    if (stop !== undefined) this.controller.snapPanel(key, axis.axis, stop);
+    if (stop !== undefined) this.manager.snapPanel(key, axis.axis, stop);
     this.settlePanelGesture(entry, axis, distance, size, stop ?? drag.startSize);
   }
 
@@ -569,13 +569,13 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const next = outward
       ? [...stops].reverse().find((stop) => stop < size - 1)
       : stops.find((stop) => stop > size + 1);
-    if (next !== undefined) this.controller.snapPanel(key, axis.axis, next);
-    else if (outward && dismiss) void this.controller.dismissPanelByGesture(key, () => {});
+    if (next !== undefined) this.manager.snapPanel(key, axis.axis, next);
+    else if (outward && dismiss) void this.manager.dismissPanelByGesture(key, () => {});
   }
 
   private panelGestureInfo(key: string) {
     const entry = this.shells.get(key);
-    const record = this.controller.registry._get(key);
+    const record = this.manager.registry._get(key);
     const axis = this.panelGestureAxis(key);
     if (
       !entry ||
@@ -583,8 +583,8 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       !record?.open ||
       record.expanded ||
       this.isTransitioning(key) ||
-      this.controller.draggingTab ||
-      this.controller.isClosingAll(key)
+      this.manager.draggingTab ||
+      this.manager.isClosingAll(key)
     )
       return null;
     const { resolved } = entry.display;
@@ -882,7 +882,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       event.preventDefault();
       event.stopPropagation();
     }
-    const container = this.controller.registry._get(key);
+    const container = this.manager.registry._get(key);
     if (!container?.open) return;
     if (config.blockOutsideClick) {
       if (entry.dialogFocus && !entry.shell.contains(this.document.activeElement)) {
@@ -895,9 +895,9 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
         originalEvent: event,
       });
     }
-    if (this.controller.isClosingAll(key)) return;
+    if (this.manager.isClosingAll(key)) return;
     if (config.closeOnOutsideClick) {
-      void this.controller
+      void this.manager
         .dismissFromBackdrop(key)
         .then((closed) => {
           if (!closed && config.blockOutsideClick && this.opened.get(key) === entry) {
@@ -1520,13 +1520,13 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
    * shows the floating zones and connects the source strip to the valid targets.
    */
   startDrag(ref: SplitWindowRef, sourceList: CdkDropList<SplitDropListData>): void {
-    const controller = this.controller;
-    controller.beginDrag(ref);
-    if (controller.getExpandedContainer() !== null) {
+    const manager = this.manager;
+    manager.beginDrag(ref);
+    if (manager.getExpandedContainer() !== null) {
       sourceList.connectedTo = [];
       return;
     }
-    const targets = controller.getDropTargets(ref);
+    const targets = manager.getDropTargets(ref);
     const source = this.shells.get(sourceList.data?.key ?? ref.containerKey ?? '');
     const backdrop = source?.display.resolved.backdrop;
     const zones = targets
@@ -1560,22 +1560,22 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
 
   /** Handles a drop on any list of the library and ends the drag. */
   handleDrop(event: CdkDragDrop<SplitDropListData, SplitDropListData, SplitWindowRef>): void {
-    const controller = this.controller;
+    const manager = this.manager;
     const ref = event.item.data;
     const target = event.container.data;
     let moved = false;
     if (event.isPointerOverContainer && ref.isOpen) {
       if (target.kind === 'strip') {
-        moved = controller.moveTab(ref, target.key, event.currentIndex, 'drag');
+        moved = manager.moveTab(ref, target.key, event.currentIndex, 'drag');
       } else if (target.registration || target.key !== event.previousContainer.data.key) {
         const registration =
-          target.registration && controller.registry.hasContainer(target.key)
-            ? controller.registry.assertExists(target.key)
+          target.registration && manager.registry.hasContainer(target.key)
+            ? manager.registry.assertExists(target.key)
             : undefined;
-        moved = controller.moveTab(ref, target.key, undefined, 'drag', registration);
+        moved = manager.moveTab(ref, target.key, undefined, 'drag', registration);
       }
     }
-    controller.endDrag(ref, moved);
+    manager.endDrag(ref, moved);
     this.floatingZones.set([]);
   }
 

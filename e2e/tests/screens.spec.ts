@@ -1035,6 +1035,42 @@ test.describe('Playground', () => {
     });
   }
 
+  test('centers one stacked Panel as a dialog while the other stays in body-right push', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'playground');
+    const field = (name: string) => page.locator(`[data-field="${name}"]`);
+    await page.locator('[data-edit="body-right"]').click();
+    await field('mode').selectOption('push');
+    await field('size').fill('320px');
+    await field('stackEnabled').check();
+    await field('openPreference').selectOption('painel');
+    await field('dialogChoice').check();
+    await field('target').selectOption('body-right');
+    const open = page.locator('[data-action="open"]');
+    await open.click();
+    await open.click();
+
+    const panels = container(page, 'body-right');
+    await expect(panels).toHaveCount(2);
+    const targetKey = await panels.last().getAttribute('data-panel-key');
+    const target = panels.and(page.locator(`[data-panel-key="${targetKey}"]`));
+    await target.getByRole('button', { name: 'Opções do painel' }).click();
+    await page.getByRole('menuitem', { name: 'Diálogo central' }).click();
+    await expect(target).toHaveAttribute('role', 'dialog');
+    await expect(panels.first()).toHaveClass(/split-layout--push/);
+
+    const viewport = page.viewportSize()!;
+    const dialog = (await target.boundingBox())!;
+    const right = (await panels.first().boundingBox())!;
+    expect(dialog.x + dialog.width / 2).toBeCloseTo(viewport.width / 2, 0);
+    expect(dialog.y + dialog.height / 2).toBeCloseTo(viewport.height / 2, 0);
+    expect(right.x + right.width).toBeCloseTo(viewport.width, 0);
+    expect(await page.locator('body').evaluate((el) => getComputedStyle(el).paddingRight)).toBe(
+      '320px',
+    );
+  });
+
   test('accumulates the body push for stacked panels and restores it when an older one closes', async ({
     page,
   }) => {

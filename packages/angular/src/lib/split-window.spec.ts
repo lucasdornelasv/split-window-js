@@ -31,7 +31,6 @@ import {
   moveNode,
   type SplitDropListData,
 } from './engine/angular-split-engine';
-import { SplitWindowController } from './controller/split-window-controller';
 
 const TOKEN = new InjectionToken<string>('TOKEN');
 
@@ -164,7 +163,7 @@ describe('@split-window/angular', () => {
               maxTabs: 3,
               onFull: 'replace-oldest',
               expand: false,
-              size: '200px', // display: stays with the mode resolver
+              size: '200px',
               custom: { closeWhenEmpty: true },
               body: { maxTabs: 6, backdrop: true },
             },
@@ -180,6 +179,7 @@ describe('@split-window/angular', () => {
         maxTabs: 3,
         onFull: 'replace-oldest',
         expand: false,
+        size: '200px',
         closeWhenEmpty: true,
       });
       expect(reg._get('b')!.options).toMatchObject({ maxTabs: 1, closeWhenEmpty: true });
@@ -363,6 +363,30 @@ describe('@split-window/angular', () => {
       manager.open(TabComponent, { injector });
       await stable();
       expect(mainHost().querySelector('.tab-content')!.textContent).toContain('from-injector');
+    });
+
+    it('destroys prepared Content and completes transitions with its manager injector', () => {
+      const injector = createEnvironmentInjector(
+        [provideSplitWindows({ bodyContainers: true })],
+        TestBed.inject(EnvironmentInjector),
+      );
+      const scopedManager = injector.get(SplitWindowManager);
+      const ref = scopedManager.create(TabComponent);
+      let destroyed = false;
+      let completed = false;
+      ref.destroyed.subscribe(() => {
+        destroyed = true;
+      });
+      scopedManager.containerTransitions.subscribe({
+        complete: () => {
+          completed = true;
+        },
+      });
+      expect(scopedManager.engine).toBe(injector.get(AngularSplitEngine));
+      expect(scopedManager.registry).toBe(injector.get(SplitContainerRegistry));
+      injector.destroy();
+      expect(destroyed).toBe(true);
+      expect(completed).toBe(true);
     });
 
     it('accepts an environment injector', async () => {
@@ -561,18 +585,17 @@ describe('@split-window/angular', () => {
       const ref = manager.open(TabComponent);
       await stable();
       const engine = TestBed.inject(AngularSplitEngine);
-      const controller = TestBed.inject(SplitWindowController);
       const ended: unknown[] = [];
       ref.dragEnded.subscribe((e) => ended.push(e));
-      controller.beginDrag(ref);
+      manager.beginDrag(ref);
       engine.handleDrop(dropEvent(ref, { key: 'side', kind: 'strip' }, 0, true));
       expect(ref.containerKey).toBe('side');
       expect(ended).toEqual([{ moved: true }]);
-      controller.beginDrag(ref);
+      manager.beginDrag(ref);
       engine.handleDrop(dropEvent(ref, { key: 'main', kind: 'content' }, 0, false));
       expect(ref.containerKey).toBe('side');
       expect(ended.at(-1)).toEqual({ moved: false });
-      controller.beginDrag(ref);
+      manager.beginDrag(ref);
       engine.handleDrop(dropEvent(ref, { key: 'side', kind: 'content' }, 0, true));
       expect(ended.at(-1)).toEqual({ moved: false });
     });

@@ -1,5 +1,7 @@
-import type { SplitWindowController } from '../controller/split-window-controller.js';
-import type { SplitWindowRef } from '../controller/split-window-ref.js';
+import type { Observable } from 'rxjs';
+import type { SplitContainerTransitionEvent } from './base-split-window-engine.js';
+import type { SplitWindowManager } from '../manager/split-window-manager.js';
+import type { SplitWindowRef } from '../manager/split-window-ref.js';
 import type { ContainerState, TabState } from '../model/types.js';
 
 /** Opaque value an engine returns from `createTab` to identify the rendered tab. */
@@ -7,7 +9,7 @@ export type TabHandle = unknown;
 
 /**
  * Contract each adapter implements. The core decides; the engine builds and executes.
- * The engine never decides whether something is allowed: it asks the controller.
+ * The engine never decides whether something is allowed: it asks the manager.
  *
  * Extend `BaseSplitWindowEngine` to get the show/hide transitions (animation engines,
  * cancellation, tabs kept on screen while their container leaves) for free.
@@ -17,12 +19,14 @@ export type TabHandle = unknown;
  * @typeParam TAdapterOptions - options only the adapter understands (inputs, injector...).
  */
 export interface SplitWindowEngine<TContent = unknown, THost = unknown, TAdapterOptions = unknown> {
-  /** Called by the controller it belongs to, in its constructor. */
-  connect?(controller: SplitWindowController<TContent, THost, TAdapterOptions>): void;
-  /** Called when the controller is destroyed. */
+  /** Panel transitions, when the engine supports them. */
+  readonly transitions?: Observable<SplitContainerTransitionEvent>;
+  /** Called by its manager during construction. */
+  connect?(manager: SplitWindowManager<TContent, THost, TAdapterOptions>): void;
+  /** Called when the manager is destroyed. */
   disconnect?(): void;
   /**
-   * A container was registered (or the controller started with it registered). The engine
+   * A container was registered (or the manager started with it registered). The engine
    * may prepare its host before the first tab, without mounting the shell.
    */
   prepareContainer?(container: ContainerState<THost>): void;

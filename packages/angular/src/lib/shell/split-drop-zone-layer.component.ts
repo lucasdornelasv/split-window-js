@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, ViewEncapsulation, inject } from '@angular/core';
 import { CdkDropList, type CdkDrag, type CdkDragDrop } from '@angular/cdk/drag-drop';
 import type { SplitRect, SplitWindowRef } from '@split-window/core';
-import { SplitWindowController } from '../controller/split-window-controller';
+import { SplitWindowManager } from '../manager/split-window-manager';
 import {
   AngularSplitEngine,
   floatListId,
@@ -49,7 +49,7 @@ export interface SplitFloatingZone {
   `,
 })
 export class SplitDropZoneLayerComponent {
-  private readonly controller = inject(SplitWindowController);
+  private readonly manager = inject(SplitWindowManager);
   private readonly engine = inject(AngularSplitEngine);
   readonly zones = this.engine.floatingZones;
   private readonly predicates = new Map<string, (drag: CdkDrag<SplitWindowRef>) => boolean>();
@@ -76,10 +76,10 @@ export class SplitDropZoneLayerComponent {
     if (!fn) {
       fn = (drag) => {
         const record =
-          zone.registration && this.controller.registry.hasContainer(zone.key)
-            ? this.controller.registry.assertExists(zone.key)
+          zone.registration && this.manager.registry.hasContainer(zone.key)
+            ? this.manager.registry.assertExists(zone.key)
             : undefined;
-        return this.controller.canDrop(drag.data, zone.key, undefined, 'drag', record);
+        return this.manager.canDrop(drag.data, zone.key, undefined, 'drag', record);
       };
       this.predicates.set(key, fn);
     }
