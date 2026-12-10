@@ -831,6 +831,13 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     if (entry.bodyHost) this.renderer.addClass(layer, 'split-body-backdrop');
     this.toggleClass(layer, 'split-container-backdrop--visible', backdrop.visible);
     this.toggleClass(layer, 'split-container-backdrop--blocking', backdrop.blockOutsideClick);
+    const { color, opacity } = backdrop;
+    if (backdrop.visible && (color !== undefined || opacity !== undefined)) {
+      this.renderer.addClass(layer, 'split-container-backdrop--tinted');
+      if (color !== undefined) this.domWriter.setStyle(layer, '--split-backdrop-tint', color);
+      if (opacity !== undefined)
+        this.domWriter.setStyle(layer, '--split-backdrop-tint-opacity', String(opacity));
+    }
     if (backdrop.visible && backdrop.blur) {
       const radius = backdrop.blur === true ? 4 : backdrop.blur;
       this.domWriter.setStyle(layer, '--split-backdrop-filter', `blur(${radius}px)`);

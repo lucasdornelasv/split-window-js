@@ -142,6 +142,8 @@ No [playground](playground.md), selecione `dialog` ou `dialogo-demo` para experi
 | Opção                 | Comportamento                                                                                                                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `visible`             | Exibe o fundo. Padrão `true` quando habilitado.                                                                                                                                    |
+| `color`               | Cor CSS do backdrop. Aceita valores como `#123456` e `var(--dialog-tint, #000)`.                                                                                                   |
+| `opacity`             | Opacidade da camada de cor, de `0` a `1`. Com `0`, a camada fica transparente e o desfoque continua ativo.                                                                         |
 | `blur`                | Desfoca a área atrás do backdrop visível. `true` usa `4px`. Um número define o raio em pixels. `false` ou `0` desativa o efeito e `false` é o padrão.                              |
 | `viewport`            | `true` cobre a janela. `false` cobre o pai do host. Se omitido, o diálogo usa a mesma referência de `position`, containers do body cobrem a janela e os custom usam o pai do host. |
 | `blockOutsideClick`   | Impede que o clique chegue ao conteúdo atrás do backdrop. Padrão `true`, mesmo com `visible: false`.                                                                               |
@@ -149,7 +151,9 @@ No [playground](playground.md), selecione `dialog` ou `dialogo-demo` para experi
 
 `manager.backdropClick` emite a chave e o evento original quando um clique é interceptado. Se o painel continuar aberto e `animation.attention` estiver configurada, o motor pode animar o painel. O backdrop visível usa fade com a duração e o delay da entrada ou da saída. Com as animações desativadas, a visibilidade muda imediatamente.
 
-O desfoque acompanha o fade do backdrop e fica limitado à área que ele cobre. O conteúdo do Painel fica nítido.
+Ao definir `color` ou `opacity`, os valores CSS usados para o outro campo são `--split-backdrop-color` (preto por padrão) e `--split-backdrop-color-opacity` (`0.32` por padrão). Se os dois campos estiverem ausentes, o fundo usa `--split-backdrop-bg`. Para backdrops globais, defina as variáveis da cor em `:root` ou em uma classe aplicada ao próprio backdrop.
+
+Use `backdrop: { opacity: 0, blur: 8 }` para deixar apenas o desfoque. O fade de entrada e saída afeta todo o backdrop durante a transição. O conteúdo do Painel fica nítido.
 
 ## Animação
 

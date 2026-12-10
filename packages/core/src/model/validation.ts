@@ -2,6 +2,7 @@ import { validateAnimation } from '../animation/animation-engine.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
 import {
   SPLIT_BODY_SIDES,
+  type SplitBackdropInput,
   type SplitBodyContainerOptions,
   type SplitContainerOptions,
   type SplitExpandOptions,
@@ -253,19 +254,20 @@ export function validateContainerOptions(
   ) {
     fail(p('scrollLock'), scrollLock, 'false | parent | window');
   }
-  const { backdrop } = all;
-  if (backdrop !== undefined && typeof backdrop !== 'boolean') {
-    if (typeof backdrop !== 'object' || backdrop === null || Array.isArray(backdrop)) {
-      fail(p('backdrop'), backdrop, 'boolean ou objeto de opções');
-    }
-    for (const key of [
-      'viewport',
-      'visible',
-      'blockOutsideClick',
-      'closeOnOutsideClick',
-    ] as const) {
-      optionalBoolean(p(`backdrop.${key}`), backdrop[key]);
-    }
-    if (typeof backdrop.blur !== 'boolean') optionalNonNegative(p('backdrop.blur'), backdrop.blur);
+  validateBackdrop(all.backdrop, p('backdrop'));
+}
+
+export function validateBackdrop(backdrop: SplitBackdropInput | undefined, option: string): void {
+  if (backdrop === undefined || typeof backdrop === 'boolean') return;
+  if (typeof backdrop !== 'object' || backdrop === null || Array.isArray(backdrop)) {
+    fail(option, backdrop, 'boolean ou objeto de opções');
   }
+  for (const key of ['viewport', 'visible', 'blockOutsideClick', 'closeOnOutsideClick'] as const) {
+    optionalBoolean(`${option}.${key}`, backdrop[key]);
+  }
+  optionalString(`${option}.color`, backdrop.color, false);
+  const { opacity } = backdrop;
+  if (opacity !== undefined && !(typeof opacity === 'number' && opacity >= 0 && opacity <= 1))
+    fail(`${option}.opacity`, opacity, 'número entre 0 e 1');
+  if (typeof backdrop.blur !== 'boolean') optionalNonNegative(`${option}.blur`, backdrop.blur);
 }

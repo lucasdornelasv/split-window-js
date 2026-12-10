@@ -236,6 +236,15 @@ split-container.split-drop-target {
   -webkit-backdrop-filter: var(--split-backdrop-filter, none);
   backdrop-filter: var(--split-backdrop-filter, none);
 }
+.split-container-backdrop--tinted { background: transparent; }
+.split-container-backdrop--tinted::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-color: var(--split-backdrop-tint, var(--split-backdrop-color, #000));
+  opacity: var(--split-backdrop-tint-opacity, var(--split-backdrop-color-opacity, 0.32));
+  pointer-events: none;
+}
 .split-container-backdrop--blocking { pointer-events: auto; }
 .split-container-backdrop[hidden] { display: none; }
 

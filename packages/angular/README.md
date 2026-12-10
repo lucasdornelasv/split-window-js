@@ -189,6 +189,8 @@ Todas as cores, tamanhos e camadas são variáveis. Os padrões ficam em `:where
 | `--split-drag-preview-z-index` | `1070`                              |
 | `--split-shadow`               | `0 8px 24px rgba(31, 35, 40, 0.18)` |
 
+Quando `backdrop.color` ou `backdrop.opacity` estiver configurado, o fundo usa `--split-backdrop-color` (`#000`) e `--split-backdrop-color-opacity` (`0.32`) como padrões para os campos omitidos.
+
 O tamanho de cada container do body vem da opção `size` (padrão `bodySize: '420px'` no config).
 
 ## Textos e i18n

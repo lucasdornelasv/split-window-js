@@ -111,7 +111,9 @@ registry.useBodyContainers({
 
 Para testar atenção, habilite **animation** e **animation.attention**, selecione **Configurar** em **backdrop** e mantenha o bloqueio de clique fora. O clique no fundo deixa o painel aberto e executa o preset de atenção. Para ver o movimento de ida e volta, escolha `slide`, `origin: left` e `distance: 32`.
 
-Para testar `backdrop.blur`, selecione **Configurar** em **backdrop**, ative o desfoque e ajuste o raio em pixels. Para testar `scrollLock: 'parent'` em um Container da página, selecione **Ancestral rolável** e abra o Painel. A área de demonstração abaixo do editor fica com a rolagem bloqueada enquanto o Painel estiver aberto.
+Em **backdrop**, selecione **Configurar** para ajustar a cor, a opacidade e o raio do desfoque. A cor aceita uma variável CSS, como `var(--split-tab-active-indicator)`. Digite `0` em **Opacidade da cor** e ative o desfoque para ver o fundo sem escurecimento.
+
+Para testar `scrollLock: 'parent'` em um Container da página, selecione **Ancestral rolável** e abra o Painel. A área de demonstração abaixo do editor fica com a rolagem bloqueada enquanto o Painel estiver aberto.
 
 ## Configuração de painéis
 

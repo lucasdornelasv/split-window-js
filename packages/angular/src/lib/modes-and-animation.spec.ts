@@ -175,29 +175,41 @@ describe('modes and animations', () => {
       .forEach((el) => el.remove());
   });
 
-  describe('scroll lock and backdrop blur', () => {
+  describe('scroll lock and backdrop appearance', () => {
     const scrollingElement = () =>
       (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
 
     it('inherits the mode options and can override both on an open panel', () => {
       setup({
         modes: {
-          modal: { extends: 'dialog', scrollLock: 'window', backdrop: { blur: 8 } },
+          modal: {
+            extends: 'dialog',
+            scrollLock: 'window',
+            backdrop: { blur: 8, color: 'var(--modal-tint)', opacity: 0.6 },
+          },
         },
       });
       registry.registerContainer('a', hostEl(), { mode: 'modal' });
       const ref = manager.open(Tab);
       const backdrop = () => document.querySelector<HTMLElement>('.split-container-backdrop')!;
+      expect(backdrop().style.getPropertyValue('--split-backdrop-tint')).toBe('var(--modal-tint)');
+      expect(backdrop().style.getPropertyValue('--split-backdrop-tint-opacity')).toBe('0.6');
       expect(backdrop().style.getPropertyValue('--split-backdrop-filter')).toBe('blur(8px)');
       expect(scrollingElement().style.overflowY).toBe('hidden');
+
+      registry.updateContainerOptions('a', { mode: 'modal', backdrop: { opacity: 0 } });
+      expect(backdrop().style.getPropertyValue('--split-backdrop-tint')).toBe('var(--modal-tint)');
+      expect(backdrop().style.getPropertyValue('--split-backdrop-tint-opacity')).toBe('0');
+      expect(backdrop().style.getPropertyValue('--split-backdrop-filter')).toBe('blur(8px)');
 
       registry.updateContainerOptions('a', {
         mode: 'modal',
         scrollLock: false,
-        backdrop: { blur: false },
+        backdrop: true,
       });
       expect(ref.isOpen).toBe(true);
       expect(backdrop().style.getPropertyValue('--split-backdrop-filter')).toBe('');
+      expect(backdrop().classList.contains('split-container-backdrop--tinted')).toBe(false);
       expect(scrollingElement().style.overflowY).toBe('');
     });
 

@@ -678,6 +678,40 @@ test.describe('Playground', () => {
     await expect(stage).toHaveCSS('overflow-y', 'auto');
   });
 
+  test('uses a themed backdrop color with opacity independent of the blur', async ({ page }) => {
+    await gotoPage(page, 'playground');
+    const field = (name: string) => page.locator(`[data-field="${name}"]`);
+    const theme = page.locator('html');
+    await theme.evaluate((el) => el.style.setProperty('--split-backdrop-color', '#2454a0'));
+    await field('mode').selectOption('dialog');
+    await field('target').selectOption('esquerdo');
+    await field('backdrop').selectOption('custom');
+    await field('backdrop-blockOutsideClick').selectOption('false');
+    await field('backdrop-color').fill('var(--split-backdrop-color)');
+    await field('backdrop-opacity').fill('0.4');
+    await field('backdrop-blur').selectOption('on');
+    await field('backdrop-blur-radius').fill('8');
+    await page.locator('[data-action="open"]').click();
+
+    const backdrop = page.locator('.split-container-backdrop--visible');
+    const tint = () =>
+      backdrop.evaluate((el) => {
+        const { backgroundColor, opacity } = getComputedStyle(el, '::before');
+        return { backgroundColor, opacity };
+      });
+    await expect.poll(tint).toEqual({ backgroundColor: 'rgb(36, 84, 160)', opacity: '0.4' });
+    await theme.evaluate((el) => el.style.setProperty('--split-backdrop-color', '#b04030'));
+    await expect.poll(tint).toEqual({ backgroundColor: 'rgb(176, 64, 48)', opacity: '0.4' });
+
+    await field('backdrop-opacity').fill('0');
+    await expect.poll(tint).toEqual({ backgroundColor: 'rgb(176, 64, 48)', opacity: '0' });
+    await expect(backdrop).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(backdrop).toHaveCSS('opacity', '1');
+    await expect(backdrop).toHaveCSS('backdrop-filter', 'blur(8px)');
+    await expect(code(page)).toContainText("color: 'var(--split-backdrop-color)'");
+    await expect(code(page)).toContainText('opacity: 0');
+  });
+
   test('blocks window scrolling while leaving the panel scroll area enabled', async ({ page }) => {
     await gotoPage(page, 'playground');
     const field = (name: string) => page.locator(`[data-field="${name}"]`);

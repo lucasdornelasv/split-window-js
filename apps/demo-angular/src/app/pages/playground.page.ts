@@ -581,6 +581,27 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
               </label>
             }
             <label class="demo-field">
+              Cor do backdrop
+              <input
+                data-field="backdrop-color"
+                placeholder="ex.: var(--dialog-backdrop-color, #000)"
+                [ngModel]="backdropOptions().color ?? ''"
+                (ngModelChange)="patchBackdrop('color', $event.trim() ? $event : undefined)"
+              />
+            </label>
+            <label class="demo-field">
+              Opacidade da cor (0–1)
+              <input
+                type="number"
+                data-field="backdrop-opacity"
+                min="0"
+                max="1"
+                step="any"
+                [ngModel]="backdropOptions().opacity ?? null"
+                (ngModelChange)="patchBackdrop('opacity', number($event) ?? undefined)"
+              />
+            </label>
+            <label class="demo-field">
               backdrop.blur
               <select
                 data-field="backdrop-blur"

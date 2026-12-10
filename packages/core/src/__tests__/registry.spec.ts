@@ -73,6 +73,19 @@ describe('SplitContainerRegistry', () => {
         /backdrop\.blur/,
       );
     }
+    for (const opacity of [-0.1, 1.1, NaN, Infinity, '0.5', null]) {
+      expect(() =>
+        r.registerContainer('a', host(), { backdrop: { opacity: opacity as never } }),
+      ).toThrow(/backdrop\.opacity/);
+    }
+    expect(() => r.registerContainer('a', host(), { backdrop: { color: ' ' } })).toThrow(
+      /backdrop\.color/,
+    );
+    expect(() =>
+      r.registerContainer('a', host(), {
+        allowedModes: [{ key: 'dim', mode: { extends: 'overlay', backdrop: { opacity: 2 } } }],
+      }),
+    ).toThrow(/allowedModes\.dim\.backdrop\.opacity/);
     expect(() => r.registerContainer('a', host(), { scrollLock: true as never })).toThrow(
       /scrollLock/,
     );

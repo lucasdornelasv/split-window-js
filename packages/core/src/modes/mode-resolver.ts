@@ -55,13 +55,16 @@ interface SelectedMode<T extends SplitStyledElement, D> {
   settings: SplitModeSettings<T>;
 }
 
+type ResolvedBackdrop = SplitBackdropOptions &
+  Required<Omit<SplitBackdropOptions, 'color' | 'opacity'>>;
+
 /** Everything the engine needs to render a container in its mode. */
 export interface SplitResolvedMode<T extends SplitStyledElement = any, D = any> {
   readonly mode: SplitContainerMode<T, D>;
   readonly kind: 'custom' | 'body';
   readonly layout: SplitContainerLayout;
   readonly position: SplitContainerPosition;
-  readonly backdrop: Required<SplitBackdropOptions> | null;
+  readonly backdrop: ResolvedBackdrop | null;
   readonly scrollLock: SplitScrollLock;
   readonly gestures?: SplitPanelGestures;
   readonly side: SplitBodySide;

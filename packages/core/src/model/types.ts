@@ -227,6 +227,10 @@ export interface SplitBackdropOptions {
   viewport?: boolean;
   /** Paints the backdrop. Default: true when enabled. */
   visible?: boolean;
+  /** CSS color of the visible backdrop, including a CSS custom property reference. */
+  color?: string;
+  /** Opacity of the color layer, from 0 to 1. The blur is independent of this value. */
+  opacity?: number;
   /** Blurs the area behind the visible backdrop. True uses 4px, a number sets the radius in px. */
   blur?: boolean | number;
   /** Prevents pointer events from reaching the content behind the backdrop. Default: true. */
