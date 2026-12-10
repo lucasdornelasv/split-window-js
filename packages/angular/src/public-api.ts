@@ -6,7 +6,14 @@ export { provideSplitWindows, provideSplitAnimationEngines } from './lib/provide
 export { SplitWindowManager } from './lib/manager/split-window-manager';
 export { splitAnimationEngineRegistryFactory } from './lib/animation/split-animation-engine-registry';
 export { SplitContainerRegistry } from './lib/registry/split-container-registry';
-export { SplitActiveWindow } from './lib/active-window/split-active-window';
+export {
+  SplitActiveContentRef,
+  SplitActiveContentRef as SplitActiveWindow,
+} from './lib/active-refs/split-active-content-ref';
+export {
+  SplitActiveContainerRef,
+  SplitActivePanelRef,
+} from './lib/active-refs/split-active-parents';
 export { SplitContainerDirective } from './lib/directive/split-container.directive';
 export { SplitContainerComponent } from './lib/shell/split-container.component';
 export { SplitTabStripComponent } from './lib/shell/split-tab-strip.component';
@@ -162,6 +169,14 @@ export type { SplitDomWriter } from '@split-window/core';
 
 export {
   SplitWindowRef,
+  SplitContentRef,
+  SplitPanelRef,
+  SplitContainerRef,
+  SplitTabRef,
+  type SplitContentHierarchy,
+  type SplitPanelRefState,
+  type SplitContainerRefState,
+  type SplitRefChange,
   SplitWindowError,
   SplitContainerNotFoundError,
   SplitNoDefaultContainerError,

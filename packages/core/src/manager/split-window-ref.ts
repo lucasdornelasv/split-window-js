@@ -19,8 +19,21 @@ import type {
 import { formatTabLabel } from '../numbering/tab-group-resolver.js';
 import { validateCanMove, validateContainerKey } from '../model/validation.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
+import {
+  SplitTabRef,
+  refField,
+  type SplitContainerRef,
+  type SplitPanelRef,
+  type SplitRefChange,
+} from './split-hierarchy-refs.js';
 
-/** @internal Operations the ref delegates to its controller. */
+export interface SplitContentHierarchy {
+  readonly panel: SplitPanelRef | null;
+  readonly container: SplitContainerRef | null;
+  readonly tab: SplitTabRef | null;
+}
+
+/** @internal Operations the ref delegates to its manager. */
 export interface SplitRefHost {
   _openRef(ref: SplitWindowRef, options?: SplitReopenOptions): boolean;
   _destroyRef(ref: SplitWindowRef): Promise<void>;
@@ -33,13 +46,18 @@ export interface SplitRefHost {
   ): Promise<boolean>;
   _activate(ref: SplitWindowRef): void;
   _moveTo(ref: SplitWindowRef, containerKey: string, index: number | undefined): boolean;
+  _moveToTab(ref: SplitWindowRef, panelKey: string, index: number | undefined): boolean;
+  _moveToPanel(ref: SplitWindowRef, containerKey: string | undefined): boolean;
+  _panelRef(ref: SplitWindowRef): SplitPanelRef | null;
+  _tabIndex(ref: SplitWindowRef): number;
+  _isTab(ref: SplitWindowRef): boolean;
   _setTitle(ref: SplitWindowRef, title: string): void;
   _changed(ref: SplitWindowRef): void;
   _setInputs(ref: SplitWindowRef, inputs: Readonly<Record<string, unknown>>): void;
   _isActive(ref: SplitWindowRef): boolean;
 }
 
-/** @internal Mutable state of a ref, owned by the controller. */
+/** @internal Mutable state of a ref, owned by the manager. */
 export interface SplitRefState {
   title: string;
   groupKey: string | null;
@@ -59,7 +77,7 @@ export interface SplitRefState {
 
 let nextId = 0;
 
-/** Control of one open tab and its events. */
+/** Controls one Content and observes its lifetime and current presentation. */
 export class SplitWindowRef<T = unknown> {
   /** Unique, stable while the tab exists. */
   readonly id: string;
@@ -81,6 +99,13 @@ export class SplitWindowRef<T = unknown> {
   readonly attached = this.attachedSubject.asObservable();
   readonly detached = this.detachedSubject.asObservable();
   readonly destroyed = this.destroyedSubject.asObservable();
+  private readonly hierarchySubject = new Subject<SplitRefChange<SplitContentHierarchy>>();
+  private previousHierarchy: SplitContentHierarchy = { panel: null, container: null, tab: null };
+  private ownTab?: SplitTabRef<T>;
+  readonly hierarchyChanged = this.hierarchySubject.asObservable();
+  readonly panelChanged = this.hierarchyChanged.pipe(refField('panel'));
+  readonly containerRefChanged = this.hierarchyChanged.pipe(refField('container'));
+  readonly tabChanged = this.hierarchyChanged.pipe(refField('tab'));
 
   private readonly closedSubject = new Subject<any>();
   private readonly dismissedSubject = new Subject<any>();
@@ -92,6 +117,7 @@ export class SplitWindowRef<T = unknown> {
   private readonly activatedSubject = new Subject<void>();
   private readonly deactivatedSubject = new Subject<void>();
   private readonly titleChangedSubject = new Subject<{ title: string; label: string }>();
+  private readonly closableChangedSubject = new Subject<SplitRefChange<boolean>>();
   private readonly dragStartedSubject = new Subject<void>();
   private readonly dragEndedSubject = new Subject<{ moved: boolean }>();
   private readonly reorderedSubject = new Subject<{ from: number; to: number }>();
@@ -109,12 +135,13 @@ export class SplitWindowRef<T = unknown> {
   readonly activated: Observable<void> = this.activatedSubject.asObservable();
   readonly deactivated: Observable<void> = this.deactivatedSubject.asObservable();
   readonly titleChanged = this.titleChangedSubject.asObservable();
+  readonly closableChanged = this.closableChangedSubject.asObservable();
   readonly dragStarted: Observable<void> = this.dragStartedSubject.asObservable();
   readonly dragEnded = this.dragEndedSubject.asObservable();
   readonly reordered = this.reorderedSubject.asObservable();
   readonly containerChanged = this.containerChangedSubject.asObservable();
 
-  /** @internal Created by the controller. */
+  /** @internal Created by the manager. */
   constructor(
     private readonly host: SplitRefHost,
     options: Required<Pick<SplitWindowOptions, 'title' | 'closable'>> & SplitWindowOptions,
@@ -167,6 +194,24 @@ export class SplitWindowRef<T = unknown> {
   /** Identity of the panel showing this content. */
   get panelKey(): string | null {
     return this._state.panelKey;
+  }
+
+  panel(): SplitPanelRef | null {
+    return this.host._panelRef(this);
+  }
+
+  container(): SplitContainerRef | null {
+    return this.panel()?.container() ?? null;
+  }
+
+  get isTab(): boolean {
+    return this.host._isTab(this);
+  }
+
+  tab(): SplitTabRef<T> | null {
+    return this.isTab
+      ? (this.ownTab ??= new SplitTabRef(this, () => this.host._tabIndex(this)))
+      : null;
   }
 
   get title(): string {
@@ -228,6 +273,20 @@ export class SplitWindowRef<T = unknown> {
     return this.host._moveTo(this, containerKey, index);
   }
 
+  /** Moves this Content into an existing Panel that accepts tabs. */
+  moveToTab(panelKey: string, index?: number): boolean {
+    if (!this.isOpen) return false;
+    validateContainerKey(panelKey, 'panelKey');
+    return this.host._moveToTab(this, panelKey, index);
+  }
+
+  /** Requests a separate Panel using the destination Container's admission rules. */
+  moveToPanel(containerKey?: string): boolean {
+    if (!this.isOpen) return false;
+    if (containerKey !== undefined) validateContainerKey(containerKey);
+    return this.host._moveToPanel(this, containerKey);
+  }
+
   /** Changes the title. The tab moves to the new group + title pair and gets a new number. */
   setTitle(title: string): void {
     if (typeof title !== 'string') throw new SplitInvalidOptionError('title', title, 'texto');
@@ -241,7 +300,9 @@ export class SplitWindowRef<T = unknown> {
 
   setClosable(closable: boolean): void {
     if (this._state.status === 'destroyed' || this._state.closable === !!closable) return;
+    const previous = this._state.closable;
     this._state.closable = !!closable;
+    this.closableChangedSubject.next({ previous, current: this._state.closable });
     if (this.isOpen) this.host._changed(this);
   }
 
@@ -372,11 +433,26 @@ export class SplitWindowRef<T = unknown> {
     (kind === 'attached' ? this.attachedSubject : this.detachedSubject).next(attachment);
   }
 
+  /** @internal Publishes the current parent and tab presentation together. */
+  _syncHierarchy(): void {
+    const previous = this.previousHierarchy;
+    const current = { panel: this.panel(), container: this.container(), tab: this.tab() };
+    if (
+      previous.panel === current.panel &&
+      previous.container === current.container &&
+      previous.tab === current.tab
+    )
+      return;
+    this.previousHierarchy = current;
+    this.hierarchySubject.next({ previous, current });
+  }
+
   /** @internal Settles the current result before the exit transition. */
   _settle(kind: 'close' | 'dismiss' | 'destroy', value: any): void {
     this._state.status = 'closing';
     this._state.containerKey = null;
     this._state.panelKey = null;
+    this._syncHierarchy();
     if (kind === 'close') {
       this.closedSubject.next(value);
       this.outcome.next(value);
@@ -419,6 +495,7 @@ export class SplitWindowRef<T = unknown> {
       this.activatedSubject,
       this.deactivatedSubject,
       this.titleChangedSubject,
+      this.closableChangedSubject,
       this.dragStartedSubject,
       this.dragEndedSubject,
       this.reorderedSubject,
@@ -426,6 +503,7 @@ export class SplitWindowRef<T = unknown> {
       this.attachedSubject,
       this.detachedSubject,
       this.destroyedSubject,
+      this.hierarchySubject,
     ])
       subject.complete();
   }

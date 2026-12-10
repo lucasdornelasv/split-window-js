@@ -242,22 +242,32 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
     entries.set(input, selection);
   }
 
-  /** Resolves settings and animation for the mode selected by the registry. */
-  resolve(container: ContainerState<T>): SplitResolvedMode<T, D> {
+  /** The current mode, without evaluating animation or display options. */
+  modeFor(container: ContainerState<T>): SplitContainerMode<T, D> {
+    return this.selectionFor(container).mode;
+  }
+
+  private selectionFor(container: ContainerState<T>): SelectedMode<T, D> {
     const options = container.options as Record<string, unknown>;
     const { kind, side: bodySide } = container;
     const key = container.containerKey ?? container.key;
     const local = this.localSettings.get(options) ?? options;
-    const selected =
-      container.panelMode !== undefined
-        ? (this.alternatives.get(options)?.get(container.panelMode) ??
+    return container.panelMode !== undefined
+      ? (this.alternatives.get(options)?.get(container.panelMode) ??
           this.select({
             key,
             kind,
             side: bodySide,
             options: { ...local, mode: container.panelMode },
           }))
-        : (this.selections.get(options) ?? this.select({ key, kind, side: bodySide, options }));
+      : (this.selections.get(options) ?? this.select({ key, kind, side: bodySide, options }));
+  }
+
+  /** Resolves settings and animation for the mode selected by the registry. */
+  resolve(container: ContainerState<T>): SplitResolvedMode<T, D> {
+    const { kind, side: bodySide, options } = container;
+    const local = this.localSettings.get(options) ?? options;
+    const selected = this.selectionFor(container);
     const { mode } = selected;
     const layout = mode.layout;
     const settings = this.settingsFor(kind, selected, local);

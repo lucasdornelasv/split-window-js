@@ -104,34 +104,37 @@ Os valores padrão de `activate` e `closable` podem ser trocados no `provideSpli
 
 `id`, `result` (Observable por abertura, emite no `close` e recebe erro no `dismiss`), `rejected`, `componentInstance`, `containerKey`, `title`, `label`, `groupKey`, `closable`, `isActive`, `isOpen`; métodos `close(result?, { force? })`, `dismiss(reason?, { force? })`, `activate()`, `moveTo(key, index?)`, `setTitle()`, `setClosable()`, `setCanClose()`, `setCanMove()`, `setInputData(data)` (`setInput` só nos inputs que o componente declara, pelo nome da propriedade ou pelo alias; ignora o resto e valores `undefined`), `attachTo(subscription)` (liga a aba a uma `Subscription`: fechar a aba encerra a subscription, e encerrar a subscription com a aba aberta faz `dismiss`), `asRequest()` (Observable que emite o resultado do `close` e completa; completa sem valor no `dismiss`; cancelar a inscrição antes faz `dismiss` da aba); eventos descritos no [guia de eventos](../../docs/guides/eventos.md).
 
-## `SplitActiveWindow`
+## Refs injetáveis de Content, Panel e Container
 
-Injetado no componente (ou no contexto do template) aberto como aba:
+Componentes abertos pelo Manager podem injetar os três refs. Cada ref acompanha a posição atual do Content.
 
 ```ts
-export class ContratoDetalheComponent {
-  private readonly window = inject(SplitActiveWindow);
-  readonly form = inject(FormBuilder).group({ nome: [''] });
+import { Component, inject } from '@angular/core';
+import {
+  SplitActiveContentRef,
+  SplitActivePanelRef,
+  SplitActiveContainerRef,
+} from '@split-window/angular';
 
-  constructor() {
-    this.window.setCanClose(() => !this.form.dirty || confirm('Descartar as alterações?'));
-  }
+@Component({ template: '' })
+export class ContratoDetalheComponent {
+  readonly content = inject(SplitActiveContentRef);
+  readonly panel = inject(SplitActivePanelRef);
+  readonly container = inject(SplitActiveContainerRef);
 
   salvar() {
-    this.window.setTitle(`Contrato ${this.form.value.nome}`);
-    this.window.close('salvo');
+    this.content.setTitle('Contrato salvo');
+    return this.content.close('salvo');
   }
 }
 ```
 
-| Membro                                         | Descrição                                                                               |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `containerKey`, `title`, `label`, `isActive`   | Signals. O container é um signal porque a aba pode mudar de container depois de criada. |
-| `close()`, `dismiss()`                         | Mesmo comportamento da ref (passam pelo `canClose`, salvo com `force`).                 |
-| `setTitle()`, `setClosable()`, `setCanClose()` | Mesmo comportamento da ref.                                                             |
-| `ref`                                          | A `SplitWindowRef` da aba.                                                              |
+- O Content expõe os signals `panel()`, `container()`, `tab()` e `isTab()`. `container()` dá acesso ao mesmo ref de `content.panel()?.container()`. A própria aba pode ser ativada, renomeada, reordenada, movida ou fechada. `moveToTab(panelKey)` e `moveToPanel(containerKey?)` transferem o Content existente, respeitando os limites e os guards.
+- O Panel expõe `container()`, `contents()`, `activeContent()`, `showTabs()`, `mode()` e `size()`. O tamanho reflete a dimensão configurada para o Painel ou seu preset. O Container expõe `panels()`, `name()` e o estado da configuração.
+- `panelChanged`, `containerChanged` e `tabChanged` emitem `{ previous, current }`. Com `showWhenMultiple`, a abertura ou o fechamento de outro Content pode mudar a apresentação da própria aba. Enquanto o Content estiver desanexado, `panel()`, `container()` e `tab()` retornam `null`.
+- O core mantém a identidade dos refs. Use `panel.ref()`, `container.ref()` ou o registry para acompanhar o ciclo de vida de um Painel ou Container específico. Os refs injetáveis seguem o pai atual do Content.
 
-Não guarde no construtor valores que dependem do container: depois de mover, eles ficariam desatualizados. Leia `containerKey()`.
+Em templates, use `let-content="content"`, `let-panel="panel"` e `let-container="container"`. `SplitActiveWindow`, `let-window="window"` e o valor implícito do template continuam apontando para o ref ativo do Content.
 
 ## Diretiva `splitContainer`
 

@@ -69,3 +69,15 @@ manager.containerTransitions.subscribe(({ key, phase, state }) => ...);
 
 - Tela de demonstração: [`#/eventos`](http://localhost:4200/#/eventos)
 - Fonte: [apps/demo-angular/src/app/pages/events.page.ts](../../apps/demo-angular/src/app/pages/events.page.ts)
+
+## Eventos da hierarquia
+
+O core cria `SplitContentRef` (também exportado como `SplitWindowRef`), `SplitPanelRef` e `SplitContainerRef`. Use `content.panel()`, `content.container()` e `panel.container()` para navegar a hierarquia. O registry permite buscar refs por chave com `getPanelRef()` e `getContainerRef()`.
+
+| Referência | Eventos                                                                                                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Content    | `panelChanged`, `containerRefChanged` e `tabChanged` informam a mudança de vínculo ou de apresentação. No `SplitActiveContentRef` do Angular, o evento de vínculo com o Container se chama `containerChanged`. |
+| Panel      | `containerChanged`, `contentsChanged`, `activeContentChanged`, `opened`, `closed`, `expandedChanged`, `showTabsChanged`, `modeChanged`, `modeKeyChanged`, `sizeChanged` e `destroyed`.                         |
+| Container  | `optionsChanged`, `panelsChanged` e `unregistered`. O registry também emite `containerRegistered` e `containerUnregistered`.                                                                                   |
+
+As mudanças dos refs trazem `previous` e `current`. Um Content persistido recebe `null` ao perder o vínculo e pode receber um novo Painel ou Container ao reabrir. Transferir um Painel inteiro preserva a identidade do Painel e muda o Container no Painel e nos Contents.

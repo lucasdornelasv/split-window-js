@@ -16,6 +16,9 @@ import {
 } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import {
+  SplitActiveContentRef,
+  SplitActiveContainerRef,
+  SplitActivePanelRef,
   SplitActiveWindow,
   SplitContainerDirective,
   SplitContainerRegistry,
@@ -44,6 +47,9 @@ class TabComponent implements OnDestroy {
   readonly name = input('default');
   readonly extra = signal('');
   readonly window = inject(SplitActiveWindow);
+  readonly contentRef = inject(SplitActiveContentRef);
+  readonly panelRef = inject(SplitActivePanelRef);
+  readonly containerRef = inject(SplitActiveContainerRef);
   readonly token = inject(TOKEN, { optional: true }) ?? 'none';
   static destroyed = 0;
   ngOnDestroy(): void {
@@ -74,8 +80,13 @@ class InputsTabComponent {
       ></div>
     }
     <div class="side-host" [splitContainer]="sideKey()"></div>
-    <ng-template #tpl let-win>
-      <span class="tpl-content">template in {{ win.containerKey() }}</span>
+    <ng-template #tpl let-win let-content="content" let-panel="panel" let-container="container">
+      <span class="tpl-content">
+        template in {{ win.containerKey() }}
+        <span class="tpl-refs"
+          >{{ content.panelKey() }} / {{ panel.key() }} / {{ container.key() }}</span
+        >
+      </span>
     </ng-template>
   `,
 })
@@ -315,6 +326,62 @@ describe('@split-window/angular', () => {
   });
 
   describe('open', () => {
+    it('injects live refs and tracks tab display, movement and reopening of the same Content', async () => {
+      registry.updateContainerOptions('main', { tabs: { showWhenMultiple: true } });
+      const first = manager.create(TabComponent, { persist: true });
+      const component = first.componentInstance!;
+      const { contentRef, panelRef, containerRef } = component;
+      expect(component.window).toBe(contentRef);
+      expect(contentRef.ref).toBe(first);
+      expect(panelRef.ref()).toBeNull();
+      expect(containerRef.ref()).toBeNull();
+      expect(contentRef.tab()).toBeNull();
+      const snapshots: (boolean | string | null)[] = [];
+      const subscription = contentRef.tabChanged.subscribe(({ current }) => {
+        snapshots.push(contentRef.isTab(), current?.id ?? null);
+      });
+      expect(first.open()).toBe(true);
+      expect(panelRef.ref()).toBe(contentRef.panel());
+      expect(panelRef.container()).toBe(contentRef.container());
+      expect(containerRef.ref()).toBe(registry.getContainerRef('main'));
+      expect(panelRef.contents()).toEqual([first]);
+      expect(panelRef.activeContent()).toBe(first);
+
+      const second = manager.open(TabComponent);
+      expect(snapshots).toEqual([true, first.id]);
+      expect(panelRef.showTabs()).toBe(true);
+      expect(panelRef.contents()).toEqual([first, second]);
+      expect(panelRef.activeContent()).toBe(second);
+      expect(contentRef.tab()?.index).toBe(0);
+      const closable = vi.fn();
+      contentRef.closableChanged.subscribe(closable);
+      contentRef.tab()?.setClosable(false);
+      expect(contentRef.closable()).toBe(false);
+      expect(closable).toHaveBeenLastCalledWith({ previous: true, current: false });
+      await second.close();
+      expect(snapshots).toEqual([true, first.id, false, null]);
+
+      expect(contentRef.moveToPanel('side')).toBe(true);
+      expect(panelRef.key()).toBe(first.panelKey);
+      expect(containerRef.key()).toBe('side');
+      expect(containerRef.panels()).toEqual([panelRef.ref()]);
+      expect(contentRef.tab()?.content).toBe(first);
+      const options: string[] = [];
+      containerRef.optionsChanged.subscribe(() => options.push(containerRef.name()!));
+      registry.updateContainerOptions('side', { name: 'Side updated' });
+      expect(options).toEqual(['Side updated']);
+
+      await first.close();
+      expect(panelRef.ref()).toBeNull();
+      expect(containerRef.ref()).toBeNull();
+      expect(contentRef.tab()).toBeNull();
+      expect(first.open({ containerKey: 'main' })).toBe(true);
+      expect(first.componentInstance).toBe(component);
+      expect(containerRef.key()).toBe('main');
+      expect(contentRef.isTab()).toBe(false);
+      await first.destroy();
+      expect(subscription.closed).toBe(true);
+    });
     it('creates the component in the container with inputs and SplitActiveWindow', async () => {
       const ref = manager.open(TabComponent, { title: 'Contrato', inputs: { name: 'abc' } });
       await stable();
@@ -407,6 +474,10 @@ describe('@split-window/angular', () => {
       await stable();
       expect(ref.componentInstance).toBeUndefined();
       expect(sideHost().querySelector('.tpl-content')!.textContent).toContain('template in side');
+      const panelKey = manager.getPanelKeys('side')[0];
+      expect(sideHost().querySelector('.tpl-refs')!.textContent).toContain(
+        `${panelKey} / ${panelKey} / side`,
+      );
     });
 
     it('throws the core errors', () => {

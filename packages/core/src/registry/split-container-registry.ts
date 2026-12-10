@@ -21,6 +21,7 @@ import {
   type SplitPanelSize,
 } from '../model/types.js';
 import { validateContainerKey, validateContainerOptions } from '../model/validation.js';
+import { SplitContainerRef, SplitPanelRef } from '../manager/split-hierarchy-refs.js';
 import { SplitContainerStack } from '../stack/split-container-stack.js';
 import { SplitModeResolver } from '../modes/mode-resolver.js';
 import {
@@ -144,6 +145,12 @@ export class SplitContainerRegistry<THost = unknown> {
   private defaultKey: string | null = null;
   private readonly panels = new Map<string, ContainerRecord<THost>>();
   private readonly panelsByKey = new Map<string, ContainerRecord<THost>>();
+  private readonly containerRefs = new WeakMap<ContainerRecord<THost>, SplitContainerRef<THost>>();
+  private readonly panelRefs = new WeakMap<ContainerRecord<THost>, SplitPanelRef<THost>>();
+  private readonly registeredSubject = new Subject<SplitContainerRef<THost>>();
+  private readonly unregisteredSubject = new Subject<SplitContainerRef<THost>>();
+  readonly containerRegistered = this.registeredSubject.asObservable();
+  readonly containerUnregistered = this.unregisteredSubject.asObservable();
   private nextPanel = 0;
 
   /** @internal */
@@ -224,8 +231,7 @@ export class SplitContainerRegistry<THost = unknown> {
     validateContainerOptions(options);
     const configured = this.configureOptions(key, 'custom', null, { ...options });
     const record = new ContainerRecord(key, 'custom', null, host, configured);
-    this.containers.set(key, record);
-    this._events.next({ type: 'registered', record });
+    this.register(record);
   }
 
   /** Replaces the options of a custom container, preserving its open tabs. */
@@ -235,6 +241,7 @@ export class SplitContainerRegistry<THost = unknown> {
     validateContainerOptions(options);
     record.options = this.configureOptions(key, 'custom', null, { ...options });
     this._events.next({ type: 'updated', record });
+    this._syncContainerRef(record);
   }
 
   /** Unregisters a container. Its tabs receive `dismiss('container-removed')`, without `canClose`. */
@@ -306,6 +313,7 @@ export class SplitContainerRegistry<THost = unknown> {
       } else if (existing && options) {
         existing.options = options;
         this._events.next({ type: 'updated', record: existing });
+        this._syncContainerRef(existing);
       } else if (options) {
         const record = new ContainerRecord<THost>(
           key,
@@ -314,8 +322,7 @@ export class SplitContainerRegistry<THost = unknown> {
           null,
           options,
         );
-        this.containers.set(key, record);
-        this._events.next({ type: 'registered', record });
+        this.register(record);
       }
     }
     if (cfg.default) this.defaultKey = bodyContainerKey(cfg.default);
@@ -373,6 +380,18 @@ export class SplitContainerRegistry<THost = unknown> {
   /** Keys of all configured containers, in registration order. */
   getContainerKeys(): string[] {
     return this.keys();
+  }
+
+  /** The current registration for a key. */
+  getContainerRef(key: string): SplitContainerRef<THost> | null {
+    const record = this.containers.get(key);
+    return record ? (this.containerRefs.get(record) ?? null) : null;
+  }
+
+  /** A Panel reference remains the same when moved to another registration. */
+  getPanelRef(key: string): SplitPanelRef<THost> | null {
+    const panel = this._panel(key);
+    return panel ? (this.panelRefs.get(panel) ?? null) : null;
   }
 
   /**
@@ -438,6 +457,14 @@ export class SplitContainerRegistry<THost = unknown> {
     panel.retireWhenClosed = registration.stackEnabled;
     this.panels.set(key, panel);
     this.panelsByKey.set(panelKey, panel);
+    this.panelRefs.set(
+      panel,
+      new SplitPanelRef(
+        panel,
+        () => this.containerRefs.get(panel.registration!) ?? null,
+        () => this.modeResolver.modeFor(panel),
+      ),
+    );
     return panel;
   }
 
@@ -445,6 +472,19 @@ export class SplitContainerRegistry<THost = unknown> {
   _releasePanel(panel: ContainerRecord<THost>): void {
     this.panels.delete(panel.key);
     if (panel.panelKey) this.panelsByKey.delete(panel.panelKey);
+    this.panelRefs.get(panel)?._release();
+    if (panel.registration) this._syncContainerRef(panel.registration);
+  }
+
+  /** @internal */
+  _syncPanelRef(panel: ContainerRecord<THost>): void {
+    this.panelRefs.get(panel)?._sync();
+    if (panel.registration) this._syncContainerRef(panel.registration);
+  }
+
+  /** @internal */
+  _syncContainerRef(record: ContainerRecord<THost>): void {
+    this.containerRefs.get(record)?._sync();
   }
 
   /** @internal */
@@ -455,6 +495,20 @@ export class SplitContainerRegistry<THost = unknown> {
   /** Completes the observables. */
   destroy(): void {
     this._events.complete();
+    for (const panel of this.panels.values()) this.panelRefs.get(panel)?._release();
+    for (const record of this.containers.values()) this.containerRefs.get(record)?._unregister();
+    this.registeredSubject.complete();
+    this.unregisteredSubject.complete();
+  }
+
+  private register(record: ContainerRecord<THost>): void {
+    this.containers.set(record.key, record);
+    const ref = new SplitContainerRef(record, () =>
+      this._panels(record.key).map((panel) => this.panelRefs.get(panel)!),
+    );
+    this.containerRefs.set(record, ref);
+    this._events.next({ type: 'registered', record });
+    this.registeredSubject.next(ref);
   }
 
   private remove(record: ContainerRecord<THost>): void {
@@ -462,6 +516,9 @@ export class SplitContainerRegistry<THost = unknown> {
     this._events.next({ type: 'removing', record });
     this.containers.delete(record.key);
     if (this.defaultKey === record.key) this.defaultKey = null;
+    const ref = this.containerRefs.get(record)!;
+    ref._unregister();
+    this.unregisteredSubject.next(ref);
   }
 
   private keys(): string[] {

@@ -11,7 +11,11 @@ import type {
   SplitWindowLabels,
   SplitWindowOptions as CoreWindowOptions,
 } from '@split-window/core';
-import type { SplitActiveWindow } from './active-window/split-active-window';
+import type { SplitActiveContentRef } from './active-refs/split-active-content-ref';
+import type {
+  SplitActiveContainerRef,
+  SplitActivePanelRef,
+} from './active-refs/split-active-parents';
 import type { SplitAnimationInput } from './animation/animation-engine';
 import type { SplitWindowManager } from './manager/split-window-manager';
 import type { AngularSplitEngine } from './engine/angular-split-engine';
@@ -28,8 +32,11 @@ export type SplitContent<T = unknown> = Type<T> | TemplateRef<any>;
 
 /** Context of a template opened as a tab. */
 export interface SplitTemplateContext {
-  $implicit: SplitActiveWindow;
-  window: SplitActiveWindow;
+  $implicit: SplitActiveContentRef;
+  window: SplitActiveContentRef;
+  content: SplitActiveContentRef;
+  panel: SplitActivePanelRef;
+  container: SplitActiveContainerRef;
 }
 
 /** Options of `SplitWindowManager.open()`. */

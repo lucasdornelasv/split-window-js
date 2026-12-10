@@ -40,7 +40,8 @@ import {
   type SplitWindowRef,
   type TabState,
 } from '@split-window/core';
-import { SplitActiveWindow } from '../active-window/split-active-window';
+import { SplitActiveContentRef } from '../active-refs/split-active-content-ref';
+import { SplitActiveContainerRef, SplitActivePanelRef } from '../active-refs/split-active-parents';
 import type { SplitContainerElements } from '../animation/animation-engine';
 import { axisOf, type SplitModeContext } from '../modes/container-mode';
 import { SplitModeResolver, type SplitResolvedMode } from '../modes/mode-resolver';
@@ -83,7 +84,7 @@ export interface AngularTabHandle {
    * DOM, and the app tick ignores the attached flag of root views.
    */
   cd: ChangeDetectorRef | null;
-  active: SplitActiveWindow;
+  active: SplitActiveContentRef;
   /** Container the panel is in. */
   containerKey: string | null;
 }
@@ -1301,7 +1302,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     ref: SplitWindowRef,
     options: SplitAngularTabOptions | undefined,
   ): AngularTabHandle {
-    const active = new SplitActiveWindow(ref);
+    const active = new SplitActiveContentRef(ref);
     const panel = this.createElement('div', 'split-tab-panel');
     this.renderer.setAttribute(panel, 'id', `${tab.id}-panel`);
     this.renderer.setAttribute(panel, 'role', 'tabpanel');
@@ -1320,12 +1321,24 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
 
     const parent = options?.injector ?? this.environmentInjector;
     const environmentInjector = parent.get(EnvironmentInjector, this.environmentInjector);
+    const panelRef = new SplitActivePanelRef(active);
+    const containerRef = new SplitActiveContainerRef(active);
     const elementInjector = Injector.create({
-      providers: [{ provide: SplitActiveWindow, useValue: active }],
+      providers: [
+        { provide: SplitActiveContentRef, useValue: active },
+        { provide: SplitActivePanelRef, useValue: panelRef },
+        { provide: SplitActiveContainerRef, useValue: containerRef },
+      ],
       parent,
     });
     if (content instanceof TemplateRef) {
-      const context: SplitTemplateContext = { $implicit: active, window: active };
+      const context: SplitTemplateContext = {
+        $implicit: active,
+        window: active,
+        content: active,
+        panel: panelRef,
+        container: containerRef,
+      };
       const view: EmbeddedViewRef<SplitTemplateContext> = content.createEmbeddedView(
         context,
         elementInjector,

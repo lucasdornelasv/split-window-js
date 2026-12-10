@@ -10,7 +10,19 @@ export * from './errors/errors.js';
 export { TabGroupResolver, nextOrdinal, formatTabLabel } from './numbering/tab-group-resolver.js';
 export { SplitContainerStack } from './stack/split-container-stack.js';
 export { SplitContainerRegistry, ContainerRecord } from './registry/split-container-registry.js';
-export { SplitWindowRef } from './manager/split-window-ref.js';
+export {
+  SplitWindowRef,
+  SplitWindowRef as SplitContentRef,
+  type SplitContentHierarchy,
+} from './manager/split-window-ref.js';
+export {
+  SplitTabRef,
+  SplitPanelRef,
+  SplitContainerRef,
+  type SplitRefChange,
+  type SplitPanelRefState,
+  type SplitContainerRefState,
+} from './manager/split-hierarchy-refs.js';
 export {
   SplitWindowManager,
   evaluateGuard,

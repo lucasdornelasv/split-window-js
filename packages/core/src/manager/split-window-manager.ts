@@ -47,6 +47,7 @@ import {
 import { SplitContainerStack } from '../stack/split-container-stack.js';
 import { isPromiseLike } from '../utils/promise.js';
 import { SplitWindowRef, type SplitRefHost } from './split-window-ref.js';
+import { showsTabs, type SplitPanelRef } from './split-hierarchy-refs.js';
 
 /** Where a move request comes from. Drags respect the expanded-container restriction. */
 export type SplitMoveSource = 'drag' | 'api';
@@ -436,6 +437,7 @@ export class SplitWindowManager<
         record.panelRevision++;
       }
       if (wasEmpty && !record.open) this.releasePanel(record);
+      else this.emitChange(record.key);
       throw error;
     }
     ref._beginOpen();
@@ -446,7 +448,8 @@ export class SplitWindowManager<
         panelKey: record.panelKey!,
         reason: 'open',
       });
-    if (ref.isOpen && ((activate ?? this.config.activate) || wasEmpty)) this.activateRef(ref);
+    if (ref.isOpen && ((activate ?? this.config.activate) || wasEmpty))
+      this.activateRef(ref, false);
     this.emitChange(record.key);
   }
 
@@ -489,9 +492,7 @@ export class SplitWindowManager<
       key,
       container: record,
       activeId,
-      showTabs:
-        (stack?.size ?? 0) > 1 ||
-        (record.tabOptions.enabled !== false && !record.tabOptions.showWhenMultiple),
+      showTabs: showsTabs(record),
       closingAll: (this.closingAll.get(key) ?? 0) > 0,
       canExpand: record.options.expand !== false,
       dragging: this.dragging !== null,
@@ -511,6 +512,22 @@ export class SplitWindowManager<
     return this.panelOf(ref)?.stack?.activeId === ref.id;
   }
 
+  /** @internal */
+  _panelRef(ref: SplitWindowRef): SplitPanelRef | null {
+    return ref.panelKey === null ? null : this.registry.getPanelRef(ref.panelKey);
+  }
+
+  /** @internal */
+  _tabIndex(ref: SplitWindowRef): number {
+    return this.stackOf(ref)?.indexOf(ref) ?? -1;
+  }
+
+  /** @internal */
+  _isTab(ref: SplitWindowRef): boolean {
+    const panel = this.panelOf(ref);
+    return !!panel && showsTabs(panel) && (panel.stack?.indexOf(ref) ?? -1) >= 0;
+  }
+
   // ---------------------------------------------------------------- activation
 
   /** @internal */
@@ -518,7 +535,7 @@ export class SplitWindowManager<
     this.activateRef(ref);
   }
 
-  private activateRef(ref: SplitWindowRef): void {
+  private activateRef(ref: SplitWindowRef, notifyRefs = true): void {
     const record = this.panelOf(ref);
     const stack = record?.stack;
     if (!record || !stack || stack.activeId === ref.id) return;
@@ -531,7 +548,7 @@ export class SplitWindowManager<
     ref._state.activatedSeq = ++this.seq;
     this.engine.activate(ref._state.handle);
     ref._emit('activated');
-    this.emitChange(record.key);
+    this.emitChange(record.key, notifyRefs);
   }
 
   // ---------------------------------------------------------------- titles and flags
@@ -757,7 +774,7 @@ export class SplitWindowManager<
       finishLifetime = resolve;
     });
     ref._settle(kind, value);
-    if (neighbor) this.activateRef(neighbor);
+    if (neighbor) this.activateRef(neighbor, false);
     if (
       record &&
       stack &&
@@ -783,8 +800,9 @@ export class SplitWindowManager<
     } catch (error) {
       finish();
       throw error;
+    } finally {
+      if (record && stack) this.emitChange(record.key, !replacing);
     }
-    if (record && stack) this.emitChange(record.key);
   }
 
   // ---------------------------------------------------------------- moving
@@ -835,6 +853,29 @@ export class SplitWindowManager<
     const panel = panels.find((candidate) => this.canDrop(ref, candidate.panelKey!, index, 'api'));
     if (panel) return this.moveTab(ref, panel.panelKey!, index, 'api');
     return panels.length === 0 && this.moveTab(ref, container.key, index, 'api', container);
+  }
+
+  /** @internal */
+  _moveToTab(ref: SplitWindowRef, panelKey: string, index: number | undefined): boolean {
+    const target = this.registry._panel(panelKey);
+    if (!target?.open) return false;
+    const samePanel = target === this.panelOf(ref);
+    if (samePanel ? index === undefined : target.tabOptions.enabled === false) return false;
+    return this.moveTab(ref, target.panelKey!, index, 'api', target);
+  }
+
+  /** @internal */
+  _moveToPanel(ref: SplitWindowRef, containerKey: string | undefined): boolean {
+    const target = this.registry.assertExists(containerKey ?? ref.containerKey!);
+    const dormant = !target.stackEnabled
+      ? this.registry._panels(target.key).find((panel) => !panel.open && !panel.closingPanel)
+      : undefined;
+    if (
+      dormant &&
+      !this.panelAllowed(target, this.panelContext(target, this.moveContext(dormant, ref).incoming))
+    )
+      return false;
+    return this.moveTab(ref, target.key, undefined, 'api', dormant ?? target);
   }
 
   /**
@@ -921,12 +962,12 @@ export class SplitWindowManager<
 
     if (wasActive) {
       const neighbor = fromStack.neighborOf(removedAt);
-      if (neighbor) this.activateRef(neighbor);
+      if (neighbor) this.activateRef(neighbor, false);
     }
-    this.activateRef(ref);
+    this.activateRef(ref, false);
     if (fromStack.size === 0 && from.closeWhenEmpty) {
       // Render the empty source first: a hiding animation must not show the tab that left.
-      this.emitChange(from.key);
+      this.emitChange(from.key, false);
       this.closeContainer(from);
     }
 
@@ -1088,6 +1129,7 @@ export class SplitWindowManager<
       fromContainerKey: from,
       toContainerKey: target.key,
     });
+    this.registry._syncContainerRef(previous);
     this.emitAll();
     return true;
   }
@@ -1299,7 +1341,14 @@ export class SplitWindowManager<
     };
   }
 
-  private emitChange(key: string): void {
+  private emitChange(key: string, notifyRefs = true): void {
+    if (notifyRefs) {
+      const panel = this.registry._panel(key);
+      if (panel) {
+        this.registry._syncPanelRef(panel);
+        for (const ref of [...(panel.stack?.tabs ?? [])]) ref._syncHierarchy();
+      }
+    }
     this.changesSubject.next(key);
   }
 
