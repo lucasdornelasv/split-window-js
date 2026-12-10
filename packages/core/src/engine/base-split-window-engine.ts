@@ -1,4 +1,5 @@
 import { Subject, type Observable } from 'rxjs';
+import type { AnimationDescriptor, AnimationPlayer } from '../animation/animation-descriptor.js';
 import {
   NoopSplitAnimationEngine,
   type SplitAbortSignal,
@@ -29,6 +30,7 @@ export interface SplitContainerTransitionEvent {
  */
 export interface SplitTransitionPlan<TElement = unknown> {
   engine: SplitAnimationEngine<TElement> | null;
+  descriptor?: AnimationDescriptor<TElement>;
   context: Omit<
     SplitAnimationContext<TElement>,
     'phase' | 'container' | 'signal' | 'started' | 'progress' | 'reducedMotion'
@@ -51,12 +53,11 @@ class SplitAbortController implements SplitAbortSignal {
   }
 }
 
-interface RunningTransition<THost, TElement> {
+interface RunningTransition<THost> {
   phase: SplitAnimationPhase;
   container: ContainerState<THost>;
   signal: SplitAbortController;
-  engine: SplitAnimationEngine<TElement> | null;
-  ctx: SplitAnimationContext<TElement> | null;
+  player?: AnimationPlayer;
 }
 
 /**
@@ -79,7 +80,7 @@ export abstract class BaseSplitWindowEngine<
 > implements SplitWindowEngine<TContent, THost, TAdapterOptions> {
   private connectedController: SplitWindowController<TContent, THost, TAdapterOptions> | null =
     null;
-  private readonly running = new Map<string, RunningTransition<THost, TElement>>();
+  private readonly running = new Map<string, RunningTransition<THost>>();
   private readonly deferred = new Map<string, (() => void)[]>();
   private readonly transitionsSubject = new Subject<SplitContainerTransitionEvent>();
   private lazyNoopEngine: NoopSplitAnimationEngine<TElement> | null = null;
@@ -216,15 +217,14 @@ export abstract class BaseSplitWindowEngine<
     if (engine && reducedMotion && plan!.context.options.respectReducedMotion) {
       engine = this.noopEngine;
     }
-    const run: RunningTransition<THost, TElement> = {
+    const run: RunningTransition<THost> = {
       phase,
       container,
       signal: new SplitAbortController(),
-      engine,
-      ctx: null,
     };
     this.running.set(key, run);
     this.emit(container, phase, 'start');
+    if (this.running.get(key) !== run) return;
     if (!engine || !plan) {
       this.completeTransition(key, false);
       return;
@@ -244,12 +244,23 @@ export abstract class BaseSplitWindowEngine<
         if (this.running.get(key) === run) this.emit(container, phase, 'running', value);
       },
     };
-    run.ctx = ctx;
     let result: Promise<void> | void;
     try {
-      result = engine.animate(ctx);
+      const player = engine.start
+        ? engine.start(ctx, plan.descriptor)
+        : { finished: engine.animate(ctx), cancel() {}, dispose: () => engine.cleanup?.(ctx) };
+      if (this.running.get(key) !== run) {
+        this.releasePlayer(player, true);
+        return;
+      }
+      run.player = player;
+      result = player.finished;
     } catch (error) {
       this.reportError(error);
+      this.releasePlayer(
+        { finished: undefined, cancel() {}, dispose: () => engine.cleanup?.(ctx) },
+        false,
+      );
       result = undefined;
     }
     const finish = () => {
@@ -267,13 +278,7 @@ export abstract class BaseSplitWindowEngine<
     if (!run) return;
     this.running.delete(key);
     if (cancelled) run.signal.abort();
-    if (run.engine && run.ctx) {
-      try {
-        run.engine.cleanup(run.ctx);
-      } catch (error) {
-        this.reportError(error);
-      }
-    }
+    if (run.player) this.releasePlayer(run.player, cancelled);
     this.setAnimating(run.container, false);
     if (run.phase === 'hide') {
       this.leave(run.container);
@@ -284,6 +289,20 @@ export abstract class BaseSplitWindowEngine<
       this.afterShown(run.container);
     }
     this.emit(run.container, run.phase, cancelled ? 'cancelled' : 'done');
+  }
+
+  private releasePlayer(player: AnimationPlayer, cancelled: boolean): void {
+    try {
+      if (cancelled) player.cancel();
+    } catch (error) {
+      this.reportError(error);
+    } finally {
+      try {
+        player.dispose();
+      } catch (error) {
+        this.reportError(error);
+      }
+    }
   }
 
   private flushDeferred(key: string): void {

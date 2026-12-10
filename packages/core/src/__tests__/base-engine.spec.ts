@@ -119,7 +119,7 @@ class ControlledAnimation extends SplitAnimationEngine<string> {
   readonly calls: SplitAnimationContext<string>[] = [];
   private readonly pending: (() => void)[] = [];
   cleanups = 0;
-  animate(ctx: SplitAnimationContext<string>): Promise<void> {
+  override animate(ctx: SplitAnimationContext<string>): Promise<void> {
     this.calls.push(ctx);
     ctx.started();
     ctx.progress(0.5);
@@ -233,7 +233,7 @@ describe('BaseSplitWindowEngine', () => {
 
     engine.reduced = false;
     engine.animation = new (class extends SplitAnimationEngine<string> {
-      animate(): void {
+      override animate(): void {
         throw new Error('boom');
       }
       override cleanup(): void {
@@ -245,7 +245,7 @@ describe('BaseSplitWindowEngine', () => {
     expect(errors).toHaveBeenCalledTimes(2);
 
     engine.animation = new (class extends SplitAnimationEngine<string> {
-      animate(): Promise<void> {
+      override animate(): Promise<void> {
         return Promise.reject(new Error('async'));
       }
     })();
@@ -277,7 +277,7 @@ describe('BaseSplitWindowEngine', () => {
 
 describe('SplitAnimationEngineRegistry', () => {
   class Named extends SplitAnimationEngine<string> {
-    animate(): void {}
+    override animate(): void {}
   }
 
   it('uses the first registered engine by default and noop when empty', () => {
@@ -328,4 +328,35 @@ describe('SplitAnimationEngineRegistry', () => {
     expect(() => registry.register('', Named)).toThrow(SplitInvalidOptionError);
     expect(() => registry.register('x', {} as never)).toThrow(SplitInvalidOptionError);
   });
+});
+
+it('owns one resolved player per transition and disposes it after cancellation or completion', async () => {
+  const { controller, engine, events } = setup();
+  const players: {
+    complete: () => void;
+    cancel: ReturnType<typeof vi.fn>;
+    dispose: ReturnType<typeof vi.fn>;
+  }[] = [];
+  engine.animation = new (class extends SplitAnimationEngine<string> {
+    override play() {
+      let complete!: () => void;
+      const finished = new Promise<void>((resolve) => {
+        complete = resolve;
+      });
+      const cancel = vi.fn(() => complete());
+      const dispose = vi.fn();
+      players.push({ complete, cancel, dispose });
+      return { finished, cancel, dispose };
+    }
+  })();
+  const ref = controller.open('Content', { containerKey: 'a' });
+  await ref.close();
+  expect(players[0].cancel).toHaveBeenCalledOnce();
+  expect(players[0].dispose).toHaveBeenCalledOnce();
+  expect(events).toContain('show:cancelled');
+  players[1].complete();
+  await flush();
+  expect(players[1].cancel).not.toHaveBeenCalled();
+  expect(players[1].dispose).toHaveBeenCalledOnce();
+  expect(events).toContain('hide:done');
 });

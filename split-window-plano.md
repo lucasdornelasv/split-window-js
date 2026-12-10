@@ -1084,3 +1084,12 @@ const containerOptions = {
 - `canMove` controla a movimentação do Content. `canMovePanel` e `canMoveContent` ficam nas opções do Container, inclusive na diretiva.
 - `panel.sizes` e `panel.defaultSize` configuram o tamanho inicial. `panel.size` seleciona um preset ou dimensões na abertura e atualiza o Painel que recebe o Content.
 - `gestures.dismiss` e `gestures.snapPoints` configuram o recolhimento e as paradas de um Painel ancorado. O recolhimento respeita os guards e continua com a animação de saída.
+
+## Próximo plano
+
+### Compartilhamento de modos e estado por Painel
+
+- Os modos nativos têm uma instância por resolver. Modos declarados por classe têm uma instância por classe em cada resolver. Essas instâncias podem atender a vários Painéis.
+- Modos declarados por objeto reutilizam a definição. O resolver pode reaproveitar o modo já resolvido para Painéis do mesmo Container e resolver a alternativa selecionada durante a troca de modo.
+- Tratar as propriedades da instância do modo e sua configuração como compartilhadas. Guardar o estado de execução de cada Painel em `ctx.data` e registrar alterações temporárias de estilo em `ctx.styles`.
+- Cobrir dois Painéis do mesmo Container usando o mesmo modo. Verificar que cada um tem seu próprio contexto e que trocar o modo ou fechar um deles preserva os dados e estilos do outro.

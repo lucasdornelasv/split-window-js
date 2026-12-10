@@ -30,6 +30,7 @@ import {
   rectsMatch,
   resolveLength,
   SplitAnimationEngineRegistry,
+  SplitAnimationDescriptorRegistry,
   SplitStyleStash,
   type ContainerState,
   type SplitAnimationEngine,
@@ -219,6 +220,9 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   protected readonly resolver = inject(SplitModeResolver);
   protected readonly config = inject(SPLIT_WINDOW_CONFIG);
   /** Named animation engines, resolved on each transition. */
+  protected readonly animationDescriptors = inject(
+    SplitAnimationDescriptorRegistry,
+  ) as SplitAnimationDescriptorRegistry<HTMLElement>;
   protected readonly animationEngines = inject(
     SplitAnimationEngineRegistry,
   ) as SplitAnimationEngineRegistry<HTMLElement>;
@@ -1201,6 +1205,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const push = resolved.layout === 'push';
     return {
       engine,
+      descriptor: this.animationDescriptors.get(resolved.animation[phase].preset),
       context: {
         layout: resolved.layout,
         side: resolved.side,
@@ -1232,6 +1237,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const frame = resolved.mode.frames(ctx, 'show').to;
     return {
       engine,
+      descriptor: this.animationDescriptors.get(options.preset),
       context: {
         layout: resolved.layout,
         side: resolved.side,

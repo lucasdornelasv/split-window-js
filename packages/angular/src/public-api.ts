@@ -83,6 +83,7 @@ export {
   NoopSplitAnimationEngine,
   FunctionSplitAnimationEngine,
   SplitAnimationEngineRegistry,
+  SplitAnimationDescriptorRegistry,
   SPLIT_DEFAULT_EASING,
   SPLIT_DEFAULT_HIDE_EASING,
   SPLIT_DEFAULT_ANIMATION_SCALE,
@@ -109,6 +110,12 @@ export {
   isEasing,
 } from '@split-window/core';
 export type {
+  AnimationDescriptor,
+  AnimationKeyframe,
+  AnimationPlayer,
+  AnimationTiming,
+  AnimationTrack,
+  ResolvedAnimation,
   SplitAnimationFrame,
   SplitAnimationOrigin,
   SplitAnimationPhase,

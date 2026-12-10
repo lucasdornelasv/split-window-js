@@ -1,6 +1,8 @@
 import { makeEnvironmentProviders, type EnvironmentProviders, type Provider } from '@angular/core';
 import {
   SplitAnimationEngineRegistry,
+  SplitAnimationDescriptorRegistry,
+  type AnimationDescriptor,
   SplitInvalidOptionError,
   mergeSplitWindowConfig,
   type SplitWindowLabels,
@@ -44,6 +46,7 @@ export function provideSplitWindows(config?: SplitWindowAngularConfig): Environm
     modes,
     containerDefaults,
     animationEngines,
+    animations,
     engine,
     controller,
     labels,
@@ -53,6 +56,18 @@ export function provideSplitWindows(config?: SplitWindowAngularConfig): Environm
   const providers: Provider[] = [
     SplitContainerRegistry,
     SplitModeResolver,
+    {
+      provide: SplitAnimationDescriptorRegistry,
+      useFactory: () => {
+        const registry = new SplitAnimationDescriptorRegistry<HTMLElement>();
+        for (const [name, descriptor] of Object.entries<AnimationDescriptor<HTMLElement>>(
+          animations ?? {},
+        )) {
+          registry.register(name, descriptor);
+        }
+        return registry;
+      },
+    },
     { provide: SplitAnimationEngineRegistry, useFactory: splitAnimationEngineRegistryFactory },
     engine ? { provide: AngularSplitEngine, useClass: engine } : AngularSplitEngine,
     controller ? { provide: SplitWindowController, useClass: controller } : SplitWindowController,

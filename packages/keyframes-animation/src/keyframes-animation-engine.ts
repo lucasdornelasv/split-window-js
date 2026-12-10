@@ -2,13 +2,14 @@ import {
   SPLIT_ANIMATION_PRESETS,
   SplitAnimationEngine,
   SplitInvalidOptionError,
-  collapseReveal,
-  isBuiltInAnimationPreset,
   defaultEasing,
   easingToCss,
-  presetAnimatesSizes,
-  scaleTransformOrigin,
-  slideTransform,
+  isBuiltInAnimationPreset,
+  resolveAnimationPlan,
+  type AnimationDescriptor,
+  type AnimationTrack,
+  type AnimationPlayer,
+  type ResolvedAnimation,
   type SplitAnimationContext,
   type SplitEasingInput,
 } from '@split-window/core';
@@ -60,10 +61,8 @@ const camel = (property: string) =>
   property.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 
 /**
- * Web Animations engine: plays keyframes on the shell, the host, the push target and the
- * backdrop. The keyframes come from the preset of the phase: a built-in one (built from the
- * options and the frames of the context) or one added with `addPreset`. Duration, easing
- * and delay come from the animation options (default 200ms).
+ * Plays resolved tracks through the Web Animations API. Engine-local presets added through
+ * `addPreset` are adapted to the same track format.
  *
  * ```ts
  * new KeyframesSplitAnimationEngine().addPreset('pop', {
@@ -73,11 +72,9 @@ const camel = (property: string) =>
  * animation: { engine: 'keyframes', show: 'pop', hide: 'slide', duration: 250 }
  * ```
  *
- * Extend it and override `keyframes`, `shellKeyframes`, `timing`, `translateEasing` or
- * `animatesSizes`.
+ * Extend it and override `play`, `timing` or `translateEasing` to customize execution.
  */
 export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
-  private readonly running = new WeakMap<SplitAnimationContext<HTMLElement>, Animation[]>();
   /** Presets added to this engine, by name. */
   protected readonly presets = new Map<string, KeyframesSplitAnimationPreset>();
 
@@ -113,36 +110,73 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
     return this;
   }
 
-  animate(ctx: SplitAnimationContext<HTMLElement>): Promise<void> | void {
-    const timing = this.timing(ctx);
-    const targets = this.keyframes(ctx).filter(
-      (t) => t.keyframes.length > 0 && typeof (t.element as HTMLElement).animate === 'function',
-    );
-    ctx.started();
-    // Nothing to play, or no time to play it: the transition ends at once.
-    const time = Number(timing.duration ?? 0) + (timing.delay ?? 0);
-    if (targets.length === 0 || !(time > 0)) return;
-    const attention = ctx.phase === 'attention';
-    const animations = targets.map(({ element, keyframes }) =>
-      attention
-        ? element.animate(
-            keyframes.map((frame) => ({ easing: timing.easing, ...frame })),
-            { ...timing, easing: 'linear' },
-          )
-        : element.animate(keyframes, timing),
-    );
-    this.running.set(ctx, animations);
-    ctx.signal.addEventListener('abort', () => animations.forEach((a) => a.cancel()), {
-      once: true,
-    });
-    return Promise.all(animations.map((a) => a.finished.catch(() => undefined))).then(
-      () => undefined,
-    );
+  override play(plan: ResolvedAnimation<HTMLElement>): AnimationPlayer {
+    return this.playKeyframes(plan, true);
   }
 
-  override cleanup(ctx: SplitAnimationContext<HTMLElement>): void {
-    this.running.get(ctx)?.forEach((a) => a.cancel());
-    this.running.delete(ctx);
+  private playKeyframes(
+    { tracks, timing }: ResolvedAnimation<HTMLElement>,
+    segmentEasing: boolean,
+  ): AnimationPlayer {
+    const animations: Animation[] = [];
+    const completions: Promise<unknown>[] = [];
+    const dispose = () => animations.splice(0).forEach((animation) => animation.cancel());
+    const easing = easingToCss(timing.easing);
+    try {
+      for (const { element, frames } of tracks) {
+        if (timing.duration + timing.delay <= 0 || !frames.length || !element.animate) continue;
+        const perFrame =
+          segmentEasing &&
+          (frames.length > 2 || frames.some((frame) => frame.easing !== undefined));
+        const keyframes = frames.map((frame) => {
+          const native: Keyframe = Object.fromEntries(
+            Object.entries(frame).map(([property, value]) => [
+              property.startsWith('--') ? property : camel(property),
+              value,
+            ]),
+          ) as Keyframe;
+          if (perFrame) native.easing ??= easing;
+          return native;
+        });
+        const animation = element.animate(keyframes, {
+          duration: timing.duration,
+          delay: timing.delay,
+          easing: perFrame ? 'linear' : easing,
+          fill: 'both',
+        });
+        animations.push(animation);
+        completions.push(animation.finished.catch(() => undefined));
+      }
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+    return {
+      finished: completions.length ? Promise.all(completions).then(() => undefined) : undefined,
+      cancel: dispose,
+      dispose,
+    };
+  }
+
+  protected override createPlayer(
+    ctx: SplitAnimationContext<HTMLElement>,
+    descriptor?: AnimationDescriptor<HTMLElement>,
+  ): AnimationPlayer {
+    const preset = !descriptor && this.presets.get(ctx.options.preset);
+    const resolved = this.requireDescriptor(
+      ctx,
+      descriptor ?? (preset ? this.legacyDescriptor(preset) : undefined),
+    );
+    const timing = this.timing(ctx);
+    const plan = resolveAnimationPlan(ctx, resolved, {
+      duration: Number(timing.duration),
+      delay: timing.delay ?? 0,
+      easing: timing.easing ?? 'linear',
+    });
+    const player =
+      preset && ctx.phase !== 'attention' ? this.playKeyframes(plan, false) : this.play(plan);
+    ctx.started();
+    return player;
   }
 
   /**
@@ -168,143 +202,26 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
     };
   }
 
-  /**
-   * Every element and its keyframes, from the preset of the phase.
-   * @throws SplitInvalidOptionError for a preset this engine does not know.
-   */
-  protected keyframes(ctx: SplitAnimationContext<HTMLElement>): SplitKeyframesTarget[] {
-    const preset = this.presetOf(ctx);
-    const { elements, properties, from, to, phase } = ctx;
-    const targets: SplitKeyframesTarget[] = [];
-    let shell = preset ? this.presetShellKeyframes(preset, ctx) : this.shellKeyframes(ctx);
-    if (ctx.gesture && phase === 'hide' && ctx.options.preset !== 'none') {
-      const { from, to } = ctx.gesture;
-      if (shell.length < 2) shell = [...shell, ...Array<Keyframe>(2 - shell.length).fill({})];
-      shell = shell.map((frame, index) => {
-        const progress = index / (shell.length - 1);
-        const x = from.x + (to.x - from.x) * progress;
-        const y = from.y + (to.y - from.y) * progress;
-        return ctx.options.preset === 'slide'
-          ? { ...frame, transform: `translate(${x}px, ${y}px)` }
-          : { ...frame, translate: `${x}px ${y}px` };
-      });
-    }
-    targets.push({ element: elements.shell, keyframes: shell });
-    if (phase === 'attention' || ctx.options.preset === 'none') return targets;
-
-    // Keyframes of the preset always play; the ones from the frames only when sizes animate.
-    const sizes = this.animatesSizes(ctx);
-    if (properties.host && from.hostSize !== null && to.hostSize !== null) {
-      const key = camel(properties.host);
-      const keyframes =
-        this.read(preset?.host, ctx, true) ??
-        (sizes ? [{ [key]: from.hostSize }, { [key]: to.hostSize }] : null);
-      if (keyframes) targets.push({ element: elements.host, keyframes });
-    }
-    if (properties.push && elements.pushTarget && from.push !== null && to.push !== null) {
-      const key = camel(properties.push);
-      const keyframes =
-        this.read(preset?.push, ctx, true) ??
-        (sizes ? [{ [key]: from.push }, { [key]: to.push }] : null);
-      if (keyframes) targets.push({ element: elements.pushTarget, keyframes });
-    }
-    if (elements.backdrop) {
-      const show = phase === 'show';
-      targets.push({
-        element: elements.backdrop,
-        keyframes: [{ opacity: show ? 0 : 1 }, { opacity: show ? 1 : 0 }],
-      });
-    }
-    return targets;
-  }
-
-  /**
-   * The added preset of the phase, or `null` for a built-in one.
-   * @throws SplitInvalidOptionError for a preset this engine does not know.
-   */
-  protected presetOf(
-    ctx: SplitAnimationContext<HTMLElement>,
-  ): KeyframesSplitAnimationPreset | null {
-    const name = ctx.options.preset;
-    const preset = this.presets.get(name);
-    if (preset) return preset;
-    if (isBuiltInAnimationPreset(name)) return null;
-    throw new SplitInvalidOptionError(
-      'animation.preset',
-      name,
-      [...SPLIT_ANIMATION_PRESETS, ...this.presets.keys()].join(' | '),
-    );
-  }
-
-  /**
-   * Keyframes of the shell for an added preset: its `show`/`hide`, or the other one played
-   * backwards.
-   */
-  protected presetShellKeyframes(
+  /** Adapts the original engine-local presets to the common descriptor contract. */
+  private legacyDescriptor(
     preset: KeyframesSplitAnimationPreset,
-    ctx: SplitAnimationContext<HTMLElement>,
-  ): Keyframe[] {
-    if (ctx.phase === 'attention') return this.read(preset.attention, ctx, false) ?? [];
-    const own = ctx.phase === 'show' ? preset.show : preset.hide;
-    if (own) return this.read(own, ctx, false)!;
-    const other = ctx.phase === 'show' ? preset.hide : preset.show;
-    return other ? [...this.read(other, ctx, false)!].reverse() : [];
-  }
-
-  /**
-   * Whether the sizes that change with the layout (host size, push padding) animate: with
-   * `slide` and `collapse`, and with an added preset that sets `sizes`. Otherwise they
-   * change at once: the open layout is applied at the start of a show and removed only
-   * after a hide.
-   */
-  protected animatesSizes(ctx: SplitAnimationContext<HTMLElement>): boolean {
-    const preset = this.presets.get(ctx.options.preset);
-    return preset ? preset.sizes === true : presetAnimatesSizes(ctx.options.preset);
-  }
-
-  /**
-   * Keyframes of the shell for the preset of the phase, from the out-of-view state to the
-   * open one on show and back on hide: `slide` (`origin`, `distance`), `scale` (`scale`,
-   * anchored at `origin`), `fade` and `collapse` (a curtain: the panel stays still and shows
-   * from the edge at its side, `collapseReveal`).
-   */
-  protected shellKeyframes(ctx: SplitAnimationContext<HTMLElement>): Keyframe[] {
-    const { options, phase } = ctx;
-    let out: Keyframe;
-    let open: Keyframe;
-    switch (options.preset) {
-      case 'pulse': {
-        const transformOrigin = scaleTransformOrigin(options.origin);
-        return [1, 1.04, 1].map((scale) => ({ transform: `scale(${scale})`, transformOrigin }));
-      }
-      case 'slide':
-        out = { transform: slideTransform(options.origin, options.distance) };
-        open = { transform: 'none' };
-        break;
-      case 'scale': {
-        const transformOrigin = scaleTransformOrigin(options.origin);
-        out = { transform: `scale(${options.scale})`, transformOrigin };
-        open = { transform: 'none', transformOrigin };
-        break;
-      }
-      case 'fade':
-        out = { opacity: phase === 'attention' ? 0.55 : 0 };
-        open = { opacity: 1 };
-        break;
-      case 'collapse': {
-        // A curtain: the panel stays still and shows from the edge at its side.
-        const reveal = collapseReveal(ctx);
-        if (!reveal) return [];
-        const key = reveal.property === 'clip-path' ? 'clipPath' : 'transform';
-        out = { [key]: reveal.closed };
-        open = { [key]: reveal.open };
-        break;
-      }
-      default:
-        return [];
-    }
-    if (phase === 'attention') return [open, out, open];
-    return phase === 'show' ? [out, open] : [open, out];
+  ): AnimationDescriptor<HTMLElement> {
+    const describe = (ctx: SplitAnimationContext<HTMLElement>): AnimationTrack[] => {
+      if (ctx.phase === 'attention')
+        return [{ target: 'shell', frames: this.read(preset.attention, ctx, false) ?? [] }];
+      const primary = ctx.phase === 'show' ? preset.show : preset.hide;
+      const fallback = ctx.phase === 'show' ? preset.hide : preset.show;
+      const frames = primary
+        ? this.read(primary, ctx, false)
+        : [...(this.read(fallback, ctx, false) ?? [])].reverse();
+      const tracks: AnimationTrack[] = [{ target: 'shell', frames: frames ?? [] }];
+      const host = ctx.properties.host && this.read(preset.host, ctx, true);
+      const push = ctx.properties.push && this.read(preset.push, ctx, true);
+      if (host) tracks.push({ target: 'host', frames: host });
+      if (push) tracks.push({ target: 'pushTarget', frames: push });
+      return tracks;
+    };
+    return { show: describe, hide: describe, attention: describe, animateLayout: preset.sizes };
   }
 
   private read(

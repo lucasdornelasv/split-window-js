@@ -3,6 +3,7 @@ import type {
   SplitBodyContainerOptions as CoreBodyContainerOptions,
   SplitBodyContainersConfig as CoreBodyContainersConfig,
   SplitBodySide,
+  AnimationDescriptor,
   SplitContainerOptions as CoreContainerOptions,
   SplitExpandOptions as CoreExpandOptions,
   SplitWindowConfigInput,
@@ -155,6 +156,8 @@ export interface SplitWindowAngularConfig extends Omit<SplitWindowConfigInput, '
    * `engine: 'none'` is chosen.
    */
   animationEngines?: Record<string, SplitAnimationEngineEntry>;
+  /** Named animation descriptors shared across engines. */
+  animations?: Record<string, AnimationDescriptor<HTMLElement>>;
   /** A subclass of `AngularSplitEngine` to use instead of it. */
   engine?: Type<AngularSplitEngine>;
   /** A subclass of `SplitWindowController` to use instead of it. */

@@ -1,0 +1,199 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  animationFrameOffsets,
+  animationTiming,
+  builtInAnimation,
+  resolveAnimationPlan,
+  SplitAnimationDescriptorRegistry,
+  SplitAnimationEngine,
+  type AnimationDescriptor,
+  type AnimationPlayer,
+  type ResolvedAnimation,
+  type SplitAnimationContext,
+  type SplitAnimationFrame,
+} from '../index.js';
+
+function context(phase: SplitAnimationContext['phase'] = 'show'): SplitAnimationContext<string> {
+  const from: SplitAnimationFrame = {
+    rect: { x: 0, y: 0, width: 300, height: 200 },
+    opacity: 0,
+    hostSize: '0px',
+    push: '0px',
+  };
+  return {
+    phase,
+    container: {} as never,
+    layout: 'push',
+    side: 'right',
+    size: '300px',
+    elements: { shell: 'panel', host: 'host', pushTarget: 'page', backdrop: 'shade' },
+    from,
+    to: { ...from, opacity: 1, hostSize: '300px', push: '300px' },
+    properties: { host: 'width', push: 'padding-right' },
+    options: {
+      preset: 'slide',
+      distance: '100%',
+      origin: 'right',
+      scale: 0.9,
+      respectReducedMotion: true,
+    },
+    signal: { aborted: false, addEventListener: vi.fn() },
+    started: vi.fn(),
+    progress: vi.fn(),
+    reducedMotion: false,
+  };
+}
+
+describe('shared animation descriptors', () => {
+  it('resolves a registered descriptor per execution and leaves other phases idle', () => {
+    const registry = new SplitAnimationDescriptorRegistry<string>();
+    const attention = vi.fn((ctx: SplitAnimationContext<string>) => [
+      {
+        target: 'shell' as const,
+        frames: [
+          { transform: 'none' },
+          { transform: `translateX(${ctx.size})` },
+          { transform: 'none' },
+        ],
+      },
+    ]);
+    const descriptor: AnimationDescriptor<string> = { attention };
+    registry.register('attention', descriptor);
+    expect(registry.get('missing')).toBeUndefined();
+    expect(registry.get('attention')).toBe(descriptor);
+    const ctx = context('attention');
+    const result = resolveAnimationPlan(ctx, registry.get('attention')!);
+    expect(attention).toHaveBeenCalledWith(ctx);
+    expect(result.tracks).toEqual([
+      {
+        element: 'panel',
+        frames: [{ transform: 'none' }, { transform: 'translateX(300px)' }, { transform: 'none' }],
+      },
+    ]);
+    expect(resolveAnimationPlan(context(), descriptor).tracks).toEqual([]);
+  });
+
+  it('validates registry entries and lets applications replace a custom definition', () => {
+    const registry = new SplitAnimationDescriptorRegistry();
+    for (const name of ['slide', ' ', undefined as never]) {
+      expect(() => registry.register(name, {})).toThrow(/animations/);
+    }
+    for (const definition of [null, [], true]) {
+      expect(() => registry.register('named', definition as never)).toThrow(/animations.named/);
+    }
+    expect(() => registry.register('named', { hide: 'slide' } as never)).toThrow(
+      /animations.named.hide/,
+    );
+    registry.register('named', {});
+    const replacement = { show: () => [] };
+    registry.register('named', replacement);
+    expect(registry.get('named')).toBe(replacement);
+  });
+
+  it('plans shell, synchronized layout and a shared backdrop fade', () => {
+    const ctx = context();
+    expect(resolveAnimationPlan(ctx, builtInAnimation('slide')!).tracks).toEqual([
+      { element: 'panel', frames: [{ transform: 'translateX(100%)' }, { transform: 'none' }] },
+      { element: 'host', frames: [{ width: '0px' }, { width: '300px' }] },
+      { element: 'page', frames: [{ 'padding-right': '0px' }, { 'padding-right': '300px' }] },
+      { element: 'shade', frames: [{ opacity: 0 }, { opacity: 1 }] },
+    ]);
+    const hide = { ...context('hide'), properties: { host: null, push: null } as const };
+    expect(resolveAnimationPlan(hide, builtInAnimation('collapse')!).tracks).toHaveLength(2);
+    expect(resolveAnimationPlan(hide, builtInAnimation('fade')!).tracks.at(-1)?.frames).toEqual([
+      { opacity: 1 },
+      { opacity: 0 },
+    ]);
+    expect(builtInAnimation('unregistered')).toBeUndefined();
+    expect(resolveAnimationPlan(ctx, builtInAnimation('none')!).tracks).toEqual([]);
+  });
+
+  it('keeps attention on the shell and supports an explicit layout track on show', () => {
+    const specification: AnimationDescriptor<string> = {
+      show: () => [{ target: 'host', frames: [{ width: '100px' }] }],
+      attention: () => [{ target: 'host', frames: [{ width: '100px' }] }],
+      animateLayout: true,
+    };
+    const ctx = context();
+    expect(
+      resolveAnimationPlan(ctx, specification).tracks.find((track) => track.element === 'host')
+        ?.frames,
+    ).toEqual([{ width: '100px' }]);
+    expect(resolveAnimationPlan(context('attention'), specification).tracks).toEqual([]);
+    for (const preset of ['fade', 'scale', 'pulse', 'collapse', 'slide']) {
+      const plan = resolveAnimationPlan(context('attention'), builtInAnimation(preset)!);
+      expect(plan.tracks.map((track) => track.element)).toEqual(['panel']);
+      expect(plan.tracks[0].frames).toHaveLength(3);
+    }
+    expect(
+      resolveAnimationPlan(
+        {
+          ...ctx,
+          elements: { ...ctx.elements, backdrop: null, pushTarget: null },
+        },
+        builtInAnimation('slide')!,
+      ).tracks,
+    ).toHaveLength(2);
+  });
+
+  it('uses the drag displacement as the beginning of slide and composes it with other descriptors', () => {
+    const ctx = { ...context('hide'), gesture: { from: { x: 24, y: 0 }, to: { x: 300, y: 0 } } };
+    expect(resolveAnimationPlan(ctx, builtInAnimation('slide')!).tracks[0].frames).toEqual([
+      { transform: 'translate(24px, 0px)' },
+      { transform: 'translate(300px, 0px)' },
+    ]);
+    expect(resolveAnimationPlan(ctx, builtInAnimation('fade')!).tracks[0].frames).toEqual([
+      { opacity: 1, translate: '24px 0px' },
+      { opacity: 0, translate: '300px 0px' },
+    ]);
+    for (const tracks of [[], [{ target: 'shell' as const, frames: [{ opacity: 0 }] }]]) {
+      const plan = resolveAnimationPlan(ctx, { hide: () => tracks });
+      expect(plan.tracks[0].frames).toHaveLength(2);
+      expect(plan.tracks[0].frames[1]?.translate).toBe('300px 0px');
+    }
+    expect(resolveAnimationPlan(ctx, builtInAnimation('none')!).tracks).toEqual([]);
+  });
+
+  it('uses explicit timing and interpolates offsets before engine execution', () => {
+    const ctx = context();
+    expect(
+      animationTiming({
+        ...ctx,
+        options: { ...ctx.options, duration: 420, delay: 30, easing: 'linear' },
+      }),
+    ).toEqual({
+      duration: 420,
+      delay: 30,
+      easing: 'linear',
+    });
+    expect(animationFrameOffsets([])).toEqual([]);
+    expect(animationFrameOffsets([{}])).toEqual([1]);
+    expect(animationFrameOffsets([{}, {}, { offset: 0.6 }, {}, {}])).toEqual([0, 0.3, 0.6, 0.8, 1]);
+  });
+
+  it('passes the resolved plan to play and reports the same player to the caller', () => {
+    class Engine extends SplitAnimationEngine<string> {
+      readonly player: AnimationPlayer = { finished: undefined, cancel: vi.fn(), dispose: vi.fn() };
+      override play = vi.fn((_plan: ResolvedAnimation<string>) => this.player);
+    }
+    const ctx = context('attention');
+    const engine = new Engine();
+    const descriptor: AnimationDescriptor<string> = {
+      attention: () => [
+        { target: 'shell', frames: [{ opacity: 1 }, { opacity: 0.5 }, { opacity: 1 }] },
+      ],
+    };
+    expect(engine.start(ctx, descriptor)).toBe(engine.player);
+    expect(engine.play).toHaveBeenCalledWith(resolveAnimationPlan(ctx, descriptor));
+    expect(ctx.started).toHaveBeenCalledOnce();
+    engine.animate(ctx);
+    engine.cleanup(ctx);
+    expect(engine.player.dispose).toHaveBeenCalledOnce();
+    expect(() => engine.start({ ...ctx, options: { ...ctx.options, preset: 'unknown' } })).toThrow(
+      /unknown/,
+    );
+    expect(() =>
+      new (class extends SplitAnimationEngine<string> {})().start(ctx, descriptor),
+    ).toThrow(/animation.engine/);
+  });
+});

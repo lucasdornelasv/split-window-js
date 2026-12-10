@@ -440,9 +440,11 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
                       (ngModelChange)="patchPhase(phase, { preset: $event })"
                     >
                       @for (p of presets; track p) {
-                        <option [value]="p">
-                          {{ p || (phase === 'attention' ? '(pulse)' : '(pelo modo)') }}
-                        </option>
+                        @if (phase === 'attention' || p !== 'slide-com-giro') {
+                          <option [value]="p">
+                            {{ p || (phase === 'attention' ? '(pulse)' : '(pelo modo)') }}
+                          </option>
+                        }
                       }
                     </select>
                   </label>
@@ -507,7 +509,7 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
                       </select>
                     </label>
                   }
-                  @if (preset === 'slide') {
+                  @if (preset === 'slide' || preset === 'slide-com-giro') {
                     <label class="demo-field"
                       >distance (slide)
                       <input

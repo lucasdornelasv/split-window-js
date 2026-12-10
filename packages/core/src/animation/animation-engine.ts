@@ -1,3 +1,10 @@
+import {
+  builtInAnimation,
+  resolveAnimationPlan,
+  type AnimationDescriptor,
+  type AnimationPlayer,
+  type ResolvedAnimation,
+} from './animation-descriptor.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
 import type {
   ContainerState,
@@ -68,8 +75,8 @@ export type SplitBuiltInAnimationPreset =
 export type SplitAnimationPhase = 'show' | 'hide' | 'attention';
 
 /**
- * A built-in preset, or the name of a preset added to the engine (`addPreset`). An engine
- * that does not know the name reports it on the transition, which then ends at once.
+ * A built-in preset, a shared descriptor name or a preset added to the engine (`addPreset`).
+ * An unresolved name is reported and the transition ends at once.
  */
 export type SplitAnimationPreset = SplitBuiltInAnimationPreset | (string & {});
 
@@ -145,9 +152,8 @@ export interface SplitAnimationPhases {
 }
 
 /**
- * Everything an animation engine receives. On a show, the layout of the open state is
- * already applied when `animate` runs; on a hide, it is still applied. The engine animates
- * from `from` to `to` and resolves (or returns) when it is done.
+ * The measured context given to a descriptor or a legacy animation engine. On show and
+ * hide the open layout is still applied while the animation runs.
  */
 export interface SplitAnimationContext<TElement = unknown> {
   readonly phase: SplitAnimationPhase;
@@ -179,15 +185,63 @@ export interface SplitAnimationContext<TElement = unknown> {
  * `@split-window/css-animation` and `@split-window/keyframes-animation`.
  */
 export abstract class SplitAnimationEngine<TElement = unknown> {
-  /** Runs one transition. Return (or resolve) when it is over. */
-  abstract animate(ctx: SplitAnimationContext<TElement>): Promise<void> | void;
+  private readonly directPlayers = new WeakMap<SplitAnimationContext<TElement>, AnimationPlayer>();
 
-  /**
-   * Called when the transition ends or is interrupted, before the adapter applies the
-   * final state (on a hide, before the open layout is removed). Undo temporary changes here.
-   */
-  cleanup(_ctx: SplitAnimationContext<TElement>): void {
-    // nothing to undo
+  /** Plays an already resolved animation. Override this in descriptor-based engines. */
+  play(_plan: ResolvedAnimation<TElement>): AnimationPlayer {
+    throw new SplitInvalidOptionError('animation.engine', this, 'motor que implemente play()');
+  }
+
+  /** Adapts legacy animate/cleanup engines and starts descriptor-based engines. */
+  start(
+    context: SplitAnimationContext<TElement>,
+    descriptor?: AnimationDescriptor<TElement>,
+  ): AnimationPlayer {
+    if (!descriptor && this.animate !== SplitAnimationEngine.prototype.animate) {
+      const finished = this.animate(context);
+      return { finished, cancel() {}, dispose: () => this.cleanup(context) };
+    }
+    return this.createPlayer(context, descriptor);
+  }
+
+  /** Starts a single animation when used directly, outside a Panel transition. */
+  animate(context: SplitAnimationContext<TElement>): Promise<void> | void {
+    const player = this.createPlayer(context);
+    this.directPlayers.set(context, player);
+    context.signal.addEventListener('abort', () => player.cancel(), { once: true });
+    return player.finished;
+  }
+
+  /** Releases resources after a direct call to animate. Legacy engines can override it. */
+  cleanup(context: SplitAnimationContext<TElement>): void {
+    const player = this.directPlayers.get(context);
+    this.directPlayers.delete(context);
+    player?.dispose();
+  }
+
+  protected createPlayer(
+    context: SplitAnimationContext<TElement>,
+    descriptor?: AnimationDescriptor<TElement>,
+  ): AnimationPlayer {
+    const plan = resolveAnimationPlan(context, this.requireDescriptor(context, descriptor));
+    const player = this.play(plan);
+    context.started();
+    return player;
+  }
+
+  protected requireDescriptor(
+    context: SplitAnimationContext<TElement>,
+    descriptor?: AnimationDescriptor<TElement>,
+  ): AnimationDescriptor<TElement> {
+    const resolved = descriptor ?? builtInAnimation(context.options.preset);
+    if (!resolved) {
+      throw new SplitInvalidOptionError(
+        'animation.preset',
+        context.options.preset,
+        'animação registrada',
+      );
+    }
+    return resolved;
   }
 }
 
@@ -197,7 +251,12 @@ export abstract class SplitAnimationEngine<TElement = unknown> {
  * `started()`, `progress(1)` and the end, so the adapter emits the same events.
  */
 export class NoopSplitAnimationEngine<TElement = unknown> extends SplitAnimationEngine<TElement> {
-  animate(ctx: SplitAnimationContext<TElement>): void {
+  override start(context: SplitAnimationContext<TElement>): AnimationPlayer {
+    this.animate(context);
+    return { finished: undefined, cancel() {}, dispose() {} };
+  }
+
+  override animate(ctx: SplitAnimationContext<TElement>): void {
     ctx.started();
     ctx.progress(1);
   }
@@ -216,7 +275,7 @@ export class FunctionSplitAnimationEngine<
     super();
   }
 
-  animate(ctx: SplitAnimationContext<TElement>): Promise<void> | void {
+  override animate(ctx: SplitAnimationContext<TElement>): Promise<void> | void {
     return this.fn(ctx);
   }
 }
@@ -298,7 +357,9 @@ export const SPLIT_DEFAULT_ANIMATION_SCALE = 0.9;
 export const SPLIT_DEFAULT_ANIMATION_DISTANCE = '100%';
 
 /** Whether a value is an engine instance (duck typed, so it works across bundles). */
-export function isAnimationEngine(value: unknown): value is SplitAnimationEngine<any> {
+export function isAnimationEngine<TElement = any>(
+  value: unknown,
+): value is SplitAnimationEngine<TElement> {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -342,7 +403,7 @@ export function normalizeAnimation<TElement>(
   if (typeof input === 'boolean') return { enabled: input };
   if (input === 'none') return { enabled: false };
   if (typeof input === 'string') return { enabled: true, preset: input };
-  if (typeof input === 'function' || isAnimationEngine(input)) {
+  if (typeof input === 'function' || isAnimationEngine<TElement>(input)) {
     return { enabled: true, engine: input };
   }
   const options: SplitAnimationOptions<TElement> = { enabled: true, ...input };
@@ -496,7 +557,17 @@ export function collapseReveal(ctx: {
   side: SplitBodySide;
   properties: SplitAnimationProperties;
 }): SplitCollapseReveal | null {
-  if (ctx.options.preset !== 'collapse') return null;
+  return ctx.options.preset === 'collapse' ? collapseFrames(ctx) : null;
+}
+
+/** Geometry of a collapse, for portable descriptors. */
+export function collapseFrames(ctx: {
+  options: { origin?: SplitAnimationOrigin };
+  phase?: SplitAnimationPhase;
+  layout: SplitContainerLayout;
+  side: SplitBodySide;
+  properties: SplitAnimationProperties;
+}): SplitCollapseReveal {
   const { origin } = ctx.options;
   const edge = origin && origin !== 'center' ? origin : ctx.side;
   const attention = ctx.phase === 'attention';
@@ -647,7 +718,7 @@ export class SplitAnimationEngineRegistry<TElement = unknown> {
         `nome não vazio, diferente de '${SPLIT_NOOP_ANIMATION_ENGINE}'`,
       );
     }
-    if (!isAnimationEngine(engine) && !isAnimationEngineClass(engine)) {
+    if (!isAnimationEngine<TElement>(engine) && !isAnimationEngineClass(engine)) {
       throw new SplitInvalidOptionError(
         `animationEngines.${name}`,
         engine,
@@ -693,7 +764,7 @@ export class SplitAnimationEngineRegistry<TElement = unknown> {
       }
       return engine;
     }
-    if (isAnimationEngine(input)) return input;
+    if (isAnimationEngine<TElement>(input)) return input;
     if (isAnimationEngineClass(input)) return this.create(input);
     if (typeof input === 'function') {
       let wrapped = this.instances.get(input);
@@ -709,7 +780,7 @@ export class SplitAnimationEngineRegistry<TElement = unknown> {
   private create(
     entry: SplitAnimationEngine<TElement> | SplitAnimationEngineClass<TElement>,
   ): SplitAnimationEngine<TElement> {
-    if (isAnimationEngine(entry)) return entry;
+    if (isAnimationEngine<TElement>(entry)) return entry;
     let instance = this.instances.get(entry);
     if (!instance) {
       instance = this.instantiate(entry);

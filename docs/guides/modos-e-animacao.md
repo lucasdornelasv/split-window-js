@@ -231,15 +231,63 @@ animation: {
   - **push do body**: o padding da página cresce e a revelação anda no mesmo ritmo (mesma duração, easing e delay), então a parte que aparece é sempre o espaço que a página cedeu.
   - **push custom**: na abertura e no fechamento, a cortina segue a borda do host. O host cresce de 0 até o `size` e um `transform` mantém o painel parado no lugar final enquanto o host o revela.
   - **atenção**: a cortina cobre parte do painel e volta, com o layout aberto.
-  - A regra fica em `collapseReveal(ctx)` no core, usada pelos dois motores.
+  - O descriptor do core calcula os quadros e os dois motores os executam.
 - `origin` define a direção de `slide` e a borda de `collapse`. O padrão para esses presets é o lado do Container, inclusive quando se escolhe `center`. Em `scale` e `pulse`, define a âncora, com `center` por padrão.
 - `distance` (`slide`): número em px ou comprimento CSS; porcentagem é do tamanho do painel. Padrão: `'100%'` (sai por inteiro).
 - `scale` (`scale`): menor que 1, o painel cresce até o tamanho final; maior que 1, ele encolhe até ele. Padrão: `0.9`.
 - Só `slide` e `collapse` animam os tamanhos do layout (o host custom em `push` e o padding da página no push do body). Com `fade` e `scale`, ao abrir a página já encolhe no início, e ao fechar ela só volta ao tamanho normal depois do fim da animação. Cada fase segue o seu preset: abrir com `fade` e fechar com `slide` anima o padding só no fechamento.
 
-### Presets próprios (`addPreset`)
+### Animações compartilhadas entre motores
 
-Cada motor aceita presets com nome, escolhidos em `preset`, `show`, `hide` e `attention` como os prontos, em qualquer camada. `addPreset(nome, preset)` devolve o próprio motor, para encadear, e os mesmos presets também podem ir no construtor (`{ presets: { pop: ... } }`). Os nomes dos prontos são reservados, e um nome que o motor não conhece gera um erro na transição, que termina sem animação.
+Registre um `AnimationDescriptor` em `provideSplitWindows({ animations })`. Cada fase recebe o contexto do Painel e devolve quadros para `shell`, `host` ou `pushTarget`. O descriptor pode ser usado tanto com CSS quanto com Keyframes.
+
+```ts
+const slideComGiro: AnimationDescriptor<HTMLElement> = {
+  attention: ({ options }) => {
+    const distance =
+      typeof options.distance === 'number' ? `${options.distance}px` : options.distance;
+    const rest = 'translateX(0px) rotate(0deg)';
+    return [
+      {
+        target: 'shell',
+        frames: [
+          { offset: 0, transform: rest },
+          { offset: 0.5, transform: `translateX(${distance}) rotate(360deg)` },
+          { offset: 1, transform: rest },
+        ],
+      },
+    ];
+  },
+};
+
+provideSplitWindows({
+  animations: { 'slide-com-giro': slideComGiro },
+  animationEngines: {
+    css: new CssSplitAnimationEngine(),
+    keyframes: new KeyframesSplitAnimationEngine(),
+  },
+  bodyContainers: {
+    right: true,
+    default: 'right',
+    dialog: {
+      animation: {
+        engine: 'css',
+        attention: { preset: 'slide-com-giro', distance: 48, duration: 800 },
+      },
+    },
+  },
+});
+```
+
+Abra um Content em `body-dialog` e clique no backdrop para disparar a atenção. Troque `engine` para `'keyframes'` para reproduzir o mesmo movimento com Web Animations. O playground inclui **slide-com-giro** na fase `attention`.
+
+O CSS gera regras `@keyframes` a partir do plano. Keyframes passa os quadros para `element.animate()`. Cada execução tem seu próprio `AnimationPlayer`. Uma fase omitida termina imediatamente. Nas fases de abertura e saída, o core acrescenta o fade do backdrop com o timing da fase. Use `animateLayout: true` no descriptor para acompanhar as mudanças de tamanho do layout `push`.
+
+Também é possível registrar um descriptor em runtime com `SplitAnimationDescriptorRegistry.register(name, descriptor)`. Para integrar outro motor, estenda `SplitAnimationEngine` e implemente `play(plan)`. O plano fornece elementos, quadros e timing. O player oferece `finished`, `cancel()` e `dispose()`, chamados pelo ciclo do Painel.
+
+### Presets específicos de um motor (`addPreset`)
+
+Use `addPreset()` quando a definição depende do motor, como uma folha CSS com seletores próprios. Os presets locais também podem ser escolhidos em `preset`, `show`, `hide` e `attention`. `addPreset(nome, preset)` devolve o próprio motor, para encadear, e os mesmos presets também podem ir no construtor (`{ presets: { pop: ... } }`). Os nomes dos prontos são reservados, e um nome que o motor não conhece gera um erro na transição, que termina sem animação.
 
 ```ts
 provideSplitWindows({

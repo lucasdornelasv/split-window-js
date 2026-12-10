@@ -66,7 +66,7 @@ class MyCssEngine extends CssSplitAnimationEngine {
 
 class Named extends SplitAnimationEngine<HTMLElement> {
   static used: string[] = [];
-  animate(ctx: SplitAnimationContext): void {
+  override animate(ctx: SplitAnimationContext): void {
     Named.used.push(`${this.constructor.name}:${ctx.container.key}`);
   }
 }
@@ -96,7 +96,7 @@ class NamedBy extends SplitAnimationEngine<HTMLElement> {
   constructor(private readonly name: string) {
     super();
   }
-  animate(ctx: SplitAnimationContext): void {
+  override animate(ctx: SplitAnimationContext): void {
     Named.used.push(`${this.name}:${ctx.container.key}`);
   }
 }
@@ -707,41 +707,41 @@ describe('modes and animations', () => {
       }
     });
 
-    it('the CSS engine toggles the state classes and waits for transitionend', async () => {
+    it('the CSS engine toggles the state classes and waits for its generated animation', async () => {
       setup({ animationEngines: { css: () => new CssSplitAnimationEngine() } });
       const host = hostEl();
       registry.registerContainer('a', host, {
-        mode: {
-          extends: 'overlay',
-          onOpen: (ctx) => ctx.styles.set(ctx.elements.shell, 'transition-duration', '5000ms'),
-        },
-        animation: true,
+        mode: 'overlay',
+        animation: { duration: 5000 },
         closeWhenEmpty: true,
       });
       const ref = manager.open(Tab, { containerKey: 'a' });
       const el = shell('a');
+      const finish = () => {
+        const event = new Event('animationend');
+        Object.defineProperty(event, 'animationName', { value: el.style.animationName });
+        el.dispatchEvent(event);
+      };
       expect(el.getAttribute('data-split-animation')).toBe('slide');
       expect(el.classList).toContain('split-showing');
-      el.dispatchEvent(new Event('transitionend'));
+      finish();
       await settle();
       expect(el.classList).toContain('split-show');
       expect(el.classList).not.toContain('split-showing');
       void ref.close();
       expect(el.classList).toContain('split-hiding');
       expect(el.hidden).toBe(false);
-      el.dispatchEvent(new Event('transitionend'));
+      finish();
       await settle();
       expect(el.hidden).toBe(true);
       expect(el.classList).not.toContain('split-hiding');
       expect(el.classList).not.toContain('split-show');
     });
 
-    it('the CSS engine ends at once without a transition duration', () => {
+    it('the CSS engine ends at once with zero duration', () => {
       setup({ animationEngines: { css: () => new CssSplitAnimationEngine() } });
       registry.registerContainer('a', hostEl(), {
-        // The library styles give 200ms; a zero duration must end synchronously.
-        mode: { onOpen: (ctx) => ctx.styles.set(ctx.elements.shell, 'transition-duration', '0s') },
-        animation: { engine: 'css', preset: 'fade' },
+        animation: { engine: 'css', preset: 'fade', duration: 0 },
       });
       manager.open(Tab, { containerKey: 'a' });
       expect(engine.isTransitioning('a')).toBe(false);

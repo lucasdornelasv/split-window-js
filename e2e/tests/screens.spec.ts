@@ -816,6 +816,48 @@ test.describe('Playground', () => {
       await expect(page.locator('.split-container-backdrop--visible')).toBeVisible();
     });
 
+    test(`plays the shared slide-and-spin descriptor with ${engine}`, async ({ page }) => {
+      await gotoPage(page, 'playground');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await field('mode').selectOption('dialog');
+      await field('target').selectOption('esquerdo');
+      await field('animation').check();
+      await field('engine').selectOption(engine);
+      await field('show-preset').selectOption('none');
+      await field('attentionEnabled').check();
+      await field('attention-preset').selectOption('slide-com-giro');
+      await field('attention-origin').selectOption('right');
+      await field('attention-distance').fill('48');
+      await field('attention-duration').fill('800');
+      await field('attention-easing').selectOption('linear');
+      await page.locator('[data-action="open"]').click();
+      const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+      await expect(dialog).toBeVisible();
+      await page.mouse.click(8, 8);
+      await expect.poll(() => dialog.evaluate((el) => el.getAnimations().length)).toBe(1);
+
+      const motion = await dialog.evaluate((el) => {
+        const [animation] = el.getAnimations();
+        animation.pause();
+        const positions = [0, 100, 400, 500, 799].map((time) => {
+          animation.currentTime = time;
+          const matrix = new DOMMatrix(getComputedStyle(el).transform);
+          return [matrix.m41, matrix.b];
+        });
+        animation.finish();
+        return positions;
+      });
+      expect(motion[0]).toEqual([0, 0]);
+      expect(motion[1][0]).toBeCloseTo(12);
+      expect(motion[1][1]).toBeCloseTo(1);
+      expect(motion[2][0]).toBeCloseTo(48);
+      expect(motion[3][0]).toBeCloseTo(36);
+      expect(motion[3][1]).toBeCloseTo(-1);
+      expect(motion[4][0]).toBeLessThan(0.2);
+      await expect(dialog).not.toHaveClass(/split-animating/);
+      expect(await dialog.evaluate((el) => getComputedStyle(el).transform)).toBe('none');
+    });
+
     test(`fades the backdrop with ${engine} timing and pulses only the panel`, async ({ page }) => {
       await gotoPage(page, 'playground');
       const field = (name: string) => page.locator(`[data-field="${name}"]`);

@@ -118,7 +118,6 @@ function presetTracks(
   el: HTMLElement,
   phase: 'show' | 'hide',
 ): SplitAnimationTrack[] {
-  const variable = (name: string) => el.style.getPropertyValue(name);
   const out: SplitAnimationTrack[] = [];
   const name = el.getAttribute('data-split-animation') ?? '';
   const added = engine.contractPresets.get(name);
@@ -130,31 +129,44 @@ function presetTracks(
       for (const t of added.shell) out.push({ element: role, ...t });
     }
   }
-  switch (name) {
-    case 'slide':
-      out.push({
-        element: role,
-        property: 'transform',
-        from: variable('--split-slide'),
-        to: 'none',
-      });
-      break;
-    case 'fade':
-      out.push({ element: role, property: 'opacity', from: '0', to: '1' });
-      break;
-    case 'scale': {
-      const origin = variable('--split-transform-origin');
-      out.push({
-        element: role,
-        property: 'transform',
-        from: `scale(${variable('--split-scale')})`,
-        to: 'none',
-      });
-      out.push({ element: role, property: 'transform-origin', from: origin, to: origin });
-      break;
-    }
+  if (role === 'backdrop' && el.hasAttribute('data-split-legacy-backdrop')) {
+    out.push({ element: role, property: 'opacity', from: '0', to: '1' });
   }
   return phase === 'show' ? out : out.map((t) => ({ ...t, from: t.to, to: t.from }));
+}
+
+function generatedNames(el: HTMLElement): string[] {
+  return el.style.animationName.match(/split-motion-\d+/g) ?? [];
+}
+
+function generatedTracks(role: SplitAnimationRole, el: HTMLElement): SplitAnimationTrack[] {
+  const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
+  return generatedNames(el).flatMap((name) => {
+    const rule = rules.find((rule) => (rule as CSSKeyframesRule).name === name) as CSSKeyframesRule;
+    const frames = [...rule.cssRules] as CSSKeyframeRule[];
+    const from = frames[0].style;
+    const to = frames[frames.length - 1].style;
+    return Array.from({ length: from.length }, (_, index) => {
+      const property = from.item(index);
+      const read = (style: CSSStyleDeclaration) => {
+        const value = style.getPropertyValue(property);
+        const inset = /^inset\(([^()]+)\)$/.exec(value)?.[1].split(' ');
+        if (!inset) return value;
+        const [top, right = top, bottom = top, left = right] = inset;
+        return `inset(${top} ${right} ${bottom} ${left})`;
+      };
+      return { element: role, property, from: read(from), to: read(to) };
+    });
+  });
+}
+
+function finishElement(el: HTMLElement): void {
+  for (const name of generatedNames(el)) {
+    const event = new Event('animationend');
+    Object.defineProperty(event, 'animationName', { value: name });
+    el.dispatchEvent(event);
+  }
+  el.dispatchEvent(new Event('transitionend'));
 }
 
 const cssDriver: SplitAnimationEngineDriver<HTMLElement> = {
@@ -197,13 +209,19 @@ const cssDriver: SplitAnimationEngineDriver<HTMLElement> = {
     for (const [role, el] of elements) {
       const inline = new Map<string, { from: string; to: string }>();
       for (const [property, value] of writes.get(el)!) {
-        if (property.startsWith('--') || property === 'transition') continue;
+        if (
+          property.startsWith('--') ||
+          property === 'transition' ||
+          property.startsWith('animation')
+        )
+          continue;
         const t = inline.get(property);
         if (t) t.to = value;
         else inline.set(property, { from: value, to: value });
       }
       for (const [property, { from, to }] of inline)
         tracks.push({ element: role, property, from, to });
+      tracks.push(...generatedTracks(role, el));
       if (ctx.phase !== 'attention')
         tracks.push(...presetTracks(engine as ObservedCssEngine, role, el, ctx.phase));
     }
@@ -211,7 +229,7 @@ const cssDriver: SplitAnimationEngineDriver<HTMLElement> = {
     return { result, tracks, timing };
   },
   finish(ctx) {
-    for (const [, el] of roles(ctx)) el.dispatchEvent(new Event('transitionend'));
+    for (const [, el] of roles(ctx)) finishElement(el);
   },
   snapshot(el) {
     // The open state of a show (split-show) stays on purpose.
@@ -285,7 +303,7 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     expect(document.querySelectorAll(`#${SPLIT_CSS_ANIMATION_STYLE_ID}`)).toHaveLength(1);
     expect(document.head.firstElementChild?.id).toBe(SPLIT_CSS_ANIMATION_STYLE_ID);
     expect(document.getElementById(SPLIT_CSS_ANIMATION_STYLE_ID)?.textContent).toContain(
-      "[data-split-animation='scale']:is(.split-enter-from, .split-hiding) { transform: scale(var(--split-scale)); }",
+      '--split-animation-duration: 200ms;',
     );
     document.head.innerHTML = '';
     void new CssSplitAnimationEngine({ injectStyles: false }).animate(context().ctx);
@@ -298,7 +316,7 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     const done = engine.animate(show.ctx);
     expect(show.shell.classList).toContain('split-showing');
     expect(show.shell.getAttribute('data-split-animation')).toBe('slide');
-    show.shell.dispatchEvent(new Event('transitionend'));
+    finishElement(show.shell);
     await done;
     expect(show.shell.classList).toContain('split-show');
     expect(show.shell.classList).not.toContain('split-showing');
@@ -311,7 +329,7 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     const hiding = engine.animate(hide.ctx);
     expect(hide.shell.classList).toContain('split-hiding');
     expect(hide.shell.classList).not.toContain('split-show');
-    hide.shell.dispatchEvent(new Event('animationend'));
+    finishElement(hide.shell);
     await hiding;
     engine.cleanup(hide.ctx);
     expect(hide.shell.classList).not.toContain('split-hiding');
@@ -373,8 +391,11 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     ]);
     engine.addPreset('pop', { styles: '.pop { a: 2 }' });
     void engine.animate(context({ options: { preset: 'pop' } }).ctx);
-    expect(document.head.querySelectorAll('style')).toHaveLength(2);
-    expect(document.head.lastElementChild?.textContent).toBe('.pop { a: 2 }');
+    const presetSheet = document.querySelector(`style[${SPLIT_CSS_PRESET_STYLE_ATTRIBUTE}="pop"]`);
+    expect(presetSheet?.textContent).toBe('.pop { a: 2 }');
+    expect(
+      document.querySelectorAll(`style[${SPLIT_CSS_PRESET_STYLE_ATTRIBUTE}="pop"]`),
+    ).toHaveLength(1);
   });
 
   it('a custom preset fades the backdrop with the same duration and delay', () => {
@@ -427,5 +448,36 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     expect(shell.classList).toContain('mine');
     expect(backdrop.classList).toContain('mine');
     expect(backdrop.getAttribute('data-split-animation')).toBe('fade');
+  });
+});
+
+describe('resolved CSS players', () => {
+  it('removes one animation without clearing another player on the same element', async () => {
+    const engine = new CssSplitAnimationEngine();
+    const { shell } = context();
+    shell.style.animationDuration = '4s';
+    const timing = { duration: 200, delay: 20, easing: 'linear' };
+    const fade = engine.play({
+      timing,
+      tracks: [{ element: shell, frames: [{ opacity: 0 }, { opacity: 1 }] }],
+    });
+    const transform = engine.play({
+      timing,
+      tracks: [{ element: shell, frames: [{ transform: 'none' }, { transform: 'scale(0.9)' }] }],
+    });
+    const [fadeName, transformName] = generatedNames(shell);
+    expect(fadeName).toBeTruthy();
+    expect(transformName).toBeTruthy();
+    fade.cancel();
+    await fade.finished;
+    expect(generatedNames(shell)).toEqual([transformName]);
+    expect(document.head.textContent).not.toContain(fadeName);
+    expect(document.head.textContent).toContain(transformName);
+    finishElement(shell);
+    await transform.finished;
+    transform.dispose();
+    expect(generatedNames(shell)).toEqual([]);
+    expect(shell.style.animationDuration).toBe('4s');
+    expect(document.head.textContent).not.toContain(transformName);
   });
 });

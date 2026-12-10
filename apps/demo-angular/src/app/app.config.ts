@@ -4,6 +4,7 @@ import { provideSplitWindows } from '@split-window/angular';
 import { CssSplitAnimationEngine } from '@split-window/css-animation';
 import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';
 import { routes } from './app.routes';
+import { SLIDE_COM_GIRO } from './shared/attention-slide';
 import { DEMO_DIALOG_MODE } from './shared/dialog-mode';
 import { POP_CSS_PRESET, POP_KEYFRAMES_PRESET } from './shared/pop-preset';
 
@@ -20,6 +21,7 @@ export const appConfig: ApplicationConfig = {
         css: new CssSplitAnimationEngine().addPreset('pop', POP_CSS_PRESET),
         keyframes: new KeyframesSplitAnimationEngine().addPreset('pop', POP_KEYFRAMES_PRESET),
       },
+      animations: { 'slide-com-giro': SLIDE_COM_GIRO },
       // Named modes used by the modes page and playground.
       modes: {
         'dialogo-demo': DEMO_DIALOG_MODE,

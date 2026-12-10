@@ -43,8 +43,18 @@ export const ON_FULL: SplitOverflowStrategy[] = [
 export const ON_REJECT: SplitRejectStrategy[] = ['throw', 'redirect-default', 'cancel'];
 export const MODES = ['', 'inline', 'push', 'overlay', 'dialog', 'dialogo-demo', 'drawer'] as const;
 export const ENGINES = ['', 'css', 'keyframes', 'none'] as const;
-/** Built-in presets, and `pop`, added to both engines of the demo (app.config.ts). */
-export const PRESETS = ['', 'slide', 'fade', 'scale', 'collapse', 'pulse', 'none', 'pop'] as const;
+/** Presets available in the demo, including the shared attention descriptor. */
+export const PRESETS = [
+  '',
+  'slide',
+  'fade',
+  'scale',
+  'collapse',
+  'pulse',
+  'none',
+  'pop',
+  'slide-com-giro',
+] as const;
 export const SIDES: SplitBodySide[] = ['left', 'right', 'top', 'bottom'];
 export const PHASES = ['show', 'hide', 'attention'] as const;
 export const ORIGINS = ['', 'left', 'right', 'top', 'bottom', 'center'] as const;
@@ -182,7 +192,7 @@ export function phaseUsesOrigin(
   const preset = phasePreset(key, container, phase);
   if (preset === 'collapse')
     return phase === 'attention' || isBody(key) || container.mode !== 'push';
-  return ['slide', 'scale', 'pulse', 'pop'].includes(preset);
+  return ['slide', 'scale', 'pulse', 'pop', 'slide-com-giro'].includes(preset);
 }
 
 export function emptyPhase(): PhaseConfig {
@@ -320,7 +330,7 @@ function phaseOptions(
   if (easing !== undefined) o['easing'] = easing;
   if (p.origin && phaseUsesOrigin(key, container, phase)) o['origin'] = p.origin;
   const distance = p.distance.trim();
-  if (preset === 'slide' && distance)
+  if ((preset === 'slide' || preset === 'slide-com-giro') && distance)
     o['distance'] = /^\d+(\.\d+)?$/.test(distance) ? Number(distance) : distance;
   if (preset === 'scale' && p.scale !== null) o['scale'] = p.scale;
   return o;
@@ -507,6 +517,17 @@ export function playgroundCode(s: PlaygroundState): string {
     "    css: new CssSplitAnimationEngine().addPreset('pop', POP_CSS_PRESET),",
     "    keyframes: new KeyframesSplitAnimationEngine().addPreset('pop', POP_KEYFRAMES_PRESET),",
     '  },',
+    ...(CONTAINER_KEYS.some((key) => {
+      const container = s.containers[key];
+      return (
+        container.enabled &&
+        container.animation &&
+        container.attentionEnabled &&
+        container.attention.preset === 'slide-com-giro'
+      );
+    })
+      ? ["  animations: { 'slide-com-giro': SLIDE_COM_GIRO },"]
+      : []),
     '  modes: {',
     '    drawer: {',
     "      extends: 'overlay',",

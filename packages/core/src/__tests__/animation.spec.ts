@@ -21,7 +21,7 @@ import {
 import { SPLIT_EASINGS, spring } from '../animation/easing.js';
 
 class CustomEngine extends SplitAnimationEngine {
-  animate(): void {}
+  override animate(): void {}
 }
 
 const ctx = {} as SplitAnimationContext;

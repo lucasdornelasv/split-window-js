@@ -3,19 +3,21 @@ import {
   SplitAnimationEngine,
   SplitInvalidOptionError,
   SplitStyleStash,
-  collapseReveal,
   isBuiltInAnimationPreset,
   defaultEasing,
   easingToCss,
-  presetAnimatesSizes,
   reflow,
+  resolveAnimationPlan,
   scaleTransformOrigin,
   slideTransform,
   transitionTimeMs,
+  type AnimationDescriptor,
+  type AnimationPlayer,
+  type ResolvedAnimation,
   type SplitAnimationContext,
-  type SplitAnimationPreset,
   type SplitEasingInput,
 } from '@split-window/core';
+import { playCssAnimation } from './css-animation-player.js';
 import { SPLIT_CSS_ANIMATION_STYLES, SPLIT_CSS_ANIMATION_STYLE_ID } from './styles.js';
 
 /** State classes (the `showing`/`show`/`hiding` of ng-bootstrap). */
@@ -72,7 +74,7 @@ export interface CssSplitAnimationPreset {
 export interface CssSplitAnimationEngineOptions {
   /** State classes. Custom names need your own CSS. */
   classes?: Partial<SplitCssAnimationClasses>;
-  /** Injects the styles of the built-in presets once per document. Default: `true`. */
+  /** Injects the shared CSS defaults once per document. Default: `true`. */
   injectStyles?: boolean;
   /** Presets of this engine, by name. Same as calling `addPreset` for each one. */
   presets?: Record<string, CssSplitAnimationPreset>;
@@ -86,20 +88,9 @@ export interface SplitCssFlipTarget {
   to: string;
 }
 
-/**
- * CSS engine, in the style of `ngbRunTransition`: toggles state classes on the shell and the
- * backdrop, waits for `transitionend`/`animationend` (with a timeout from the computed
- * durations) and ends at once when there is no transition.
- *
- * The look comes from CSS: the built-in presets (`slide`, `fade`, `scale`, `collapse`) are
- * injected once per document, and presets added with `addPreset` bring their own CSS. Each
- * phase sets its own preset, so a fade in and a slide out work. Sizes that change with the
- * layout (host width, push padding) are animated with inline transitions between the frames.
- *
- * Extend it and override `classesFor`, `prepare`, `flipTargets`, `waitFor`, `finish`,
- * `duration`, `easing`, `translateEasing` or `animatesSizes`.
- */
+/** Plays resolved tracks using CSS keyframes. Engine-local CSS presets remain supported. */
 export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
+  private readonly waiting = new WeakMap<SplitAnimationContext<HTMLElement>, () => void>();
   private readonly stashes = new WeakMap<SplitAnimationContext<HTMLElement>, SplitStyleStash>();
   protected readonly classes: SplitCssAnimationClasses;
   protected readonly injectStyles: boolean;
@@ -141,29 +132,95 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     return this;
   }
 
-  animate(ctx: SplitAnimationContext<HTMLElement>): Promise<void> | void {
-    const { shell } = ctx.elements;
-    const doc = shell.ownerDocument;
+  override play(plan: ResolvedAnimation<HTMLElement>): AnimationPlayer {
+    return playCssAnimation(plan);
+  }
+
+  protected override createPlayer(
+    ctx: SplitAnimationContext<HTMLElement>,
+    descriptor?: AnimationDescriptor<HTMLElement>,
+  ): AnimationPlayer {
+    const doc = ctx.elements.shell.ownerDocument;
     if (this.injectStyles) injectStyles(doc);
-    const preset = this.presetOf(ctx.options.preset);
-    if (preset?.styles) injectPresetStyles(doc, ctx.options.preset, preset.styles);
+    const legacyPreset = !descriptor && this.presets.get(ctx.options.preset);
+    if (legacyPreset) {
+      const dispose = () => this.cleanupLegacy(ctx);
+      try {
+        const finished = this.animateLegacy(ctx, legacyPreset);
+        return { finished, cancel: dispose, dispose };
+      } catch (error) {
+        dispose();
+        throw error;
+      }
+    }
+    const duration = this.duration(ctx);
+    const milliseconds = parseFloat(duration) * (duration.endsWith('ms') ? 1 : 1000);
+    const easing = this.easing(ctx);
+    const plan = resolveAnimationPlan(ctx, this.requireDescriptor(ctx, descriptor), {
+      duration: Number.isFinite(milliseconds) ? milliseconds : 200,
+      delay: ctx.options.delay ?? 0,
+      easing,
+    });
+    const stash = new SplitStyleStash();
+    const classes = this.classesFor(ctx);
+    const elements = this.stateElements(ctx);
+    let player: AnimationPlayer | undefined;
+    try {
+      this.prepare(ctx, stash);
+      for (const element of elements) {
+        if (ctx.phase === 'show') stash.addClass(element, classes.showing);
+        if (ctx.phase === 'hide') {
+          element.classList.remove(classes.show);
+          stash.addClass(element, classes.hiding);
+        }
+        if (ctx.phase === 'attention') stash.addClass(element, 'split-attention');
+      }
+      player = this.play(plan);
+      ctx.started();
+    } catch (error) {
+      player?.dispose();
+      stash.restore();
+      throw error;
+    }
+    const done = () => this.finish(ctx);
+    const finish = player.finished ? player.finished.then(done) : done();
+    return {
+      finished: finish,
+      cancel: () => player.cancel(),
+      dispose: () => {
+        try {
+          player.dispose();
+        } finally {
+          stash.restore();
+        }
+      },
+    };
+  }
+
+  private animateLegacy(
+    ctx: SplitAnimationContext<HTMLElement>,
+    preset: CssSplitAnimationPreset,
+  ): Promise<void> | void {
+    const { shell } = ctx.elements;
+    if (preset.styles) injectPresetStyles(shell.ownerDocument, ctx.options.preset, preset.styles);
     const stash = new SplitStyleStash();
     this.stashes.set(ctx, stash);
     const classes = this.classesFor(ctx);
     const elements = this.stateElements(ctx);
     const flips = this.flipTargets(ctx);
-    if (ctx.gesture && ctx.phase === 'hide' && ctx.options.preset !== 'none') {
-      const slide = ctx.options.preset === 'slide';
-      const position = ({ x, y }: { x: number; y: number }) =>
-        slide ? `translate(${x}px, ${y}px)` : `${x}px ${y}px`;
+    if (ctx.gesture && ctx.phase === 'hide') {
+      const position = ({ x, y }: { x: number; y: number }) => `${x}px ${y}px`;
       flips.push({
         element: shell,
-        property: slide ? 'transform' : 'translate',
+        property: 'translate',
         from: position(ctx.gesture.from),
         to: position(ctx.gesture.to),
       });
     }
     this.prepare(ctx, stash);
+    if (ctx.elements.backdrop && ctx.phase !== 'attention') {
+      stash.setAttribute(ctx.elements.backdrop, 'data-split-legacy-backdrop', '');
+    }
     if (ctx.phase === 'attention') {
       stash.addClass(shell, 'split-attention');
       reflow(shell);
@@ -198,10 +255,6 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
       animatedProperties.set(element, properties);
     }
     for (const [element, properties] of animatedProperties) {
-      if (element === shell && ctx.gesture) {
-        if (ctx.options.preset === 'fade') properties.push('opacity');
-        if (ctx.options.preset === 'scale') properties.push('transform', 'opacity');
-      }
       element.style.setProperty('transition', properties.map(transition).join(', '));
     }
     for (const f of flips) f.element.style.setProperty(f.property, f.to);
@@ -211,7 +264,8 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     return wait.then(() => this.finish(ctx));
   }
 
-  override cleanup(ctx: SplitAnimationContext<HTMLElement>): void {
+  private cleanupLegacy(ctx: SplitAnimationContext<HTMLElement>): void {
+    this.waiting.get(ctx)?.();
     const classes = this.classesFor(ctx);
     for (const el of this.stateElements(ctx)) {
       el.classList.remove(classes.enterFrom, classes.showing, classes.hiding);
@@ -258,8 +312,6 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     }
     if (phase === 'attention') {
       stash.set(shell, '--split-attention-easing', this.easing(ctx));
-      const reveal = collapseReveal(ctx);
-      if (reveal) stash.set(shell, '--split-attention-clip', reveal.closed);
     }
     if (fadeBackdrop) {
       stash.set(fadeBackdrop, '--split-animation-duration', duration);
@@ -288,22 +340,7 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
    */
   protected animatesSizes(ctx: SplitAnimationContext<HTMLElement>): boolean {
     const preset = this.presets.get(ctx.options.preset);
-    return preset ? preset.sizes === true : presetAnimatesSizes(ctx.options.preset);
-  }
-
-  /**
-   * The added preset of a name, or `null` for a built-in one.
-   * @throws SplitInvalidOptionError for a preset this engine does not know.
-   */
-  protected presetOf(name: SplitAnimationPreset): CssSplitAnimationPreset | null {
-    const preset = this.presets.get(name);
-    if (preset) return preset;
-    if (isBuiltInAnimationPreset(name)) return null;
-    throw new SplitInvalidOptionError(
-      'animation.preset',
-      name,
-      [...SPLIT_ANIMATION_PRESETS, ...this.presets.keys()].join(' | '),
-    );
+    return preset?.sizes === true;
   }
 
   /**
@@ -318,8 +355,7 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
   }
 
   /**
-   * Properties animated with inline transitions: the host size, the push padding and, in a
-   * `collapse`, the reveal of the panel (`collapseReveal`), in step with them.
+   * Layout properties animated with inline transitions for engine-local CSS presets.
    */
   protected flipTargets(ctx: SplitAnimationContext<HTMLElement>): SplitCssFlipTarget[] {
     if (ctx.phase === 'attention' || !this.animatesSizes(ctx)) return [];
@@ -341,16 +377,6 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
         to: to.push,
       });
     }
-    const reveal = collapseReveal(ctx);
-    if (reveal) {
-      const show = ctx.phase === 'show';
-      targets.push({
-        element: elements.shell,
-        property: reveal.property,
-        from: show ? reveal.closed : reveal.open,
-        to: show ? reveal.open : reveal.closed,
-      });
-    }
     return targets;
   }
 
@@ -370,6 +396,7 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
       let pending = timed.length;
       const cleanups: (() => void)[] = [];
       const finishAll = () => {
+        this.waiting.delete(ctx);
         cleanups.splice(0).forEach((fn) => fn());
         resolve();
       };
@@ -392,6 +419,7 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
           el.removeEventListener('animationend', onEnd);
         });
       }
+      this.waiting.set(ctx, finishAll);
       ctx.signal.addEventListener('abort', finishAll, { once: true });
     });
   }
@@ -432,7 +460,7 @@ function cssVar(el: HTMLElement, name: string): string {
   return view ? view.getComputedStyle(el).getPropertyValue(name).trim() : '';
 }
 
-/** Adds the styles of the built-in presets to a document, once. */
+/** Adds the shared CSS defaults to a document, once. */
 export function injectStyles(doc: Document): void {
   if (doc.getElementById(SPLIT_CSS_ANIMATION_STYLE_ID)) return;
   const style = doc.createElement('style');
