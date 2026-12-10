@@ -84,7 +84,7 @@ registry.useBodyContainers({
 });
 ```
 
-Os pontos de parada são opcionais e aceitam pixels, `vw`, `vh` e porcentagens da área de referência. Em um Painel com pontos de parada, o arraste muda o tamanho antes de iniciar o recolhimento. `gestures: false` desativa uma configuração herdada.
+O botão **Abrir painel inferior** na tela Modos e animação permite experimentar os gestos por toque ou com o mouse. Os pontos de parada são opcionais e aceitam pixels, `vw`, `vh` e porcentagens da área de referência. Em um Painel com pontos de parada, o arraste muda o tamanho antes de iniciar o recolhimento. `gestures: false` desativa uma configuração herdada.
 
 ## Padrões de comportamento por modo
 

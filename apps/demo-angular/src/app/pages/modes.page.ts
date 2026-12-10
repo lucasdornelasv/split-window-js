@@ -5,6 +5,7 @@ import {
   PushSplitContainerMode,
   SplitWindowManager,
   type SplitAnimationContext,
+  type SplitBodyContainerOptions,
   type SplitContainerOptions,
   type SplitModeSettings,
 } from '@split-window/angular';
@@ -56,6 +57,28 @@ const LAYOUTS_CODE = `<!-- push: the host grows and pushes the content -->
 
 <!-- body: push instead of overlay -->
 registry.useBodyContainers({ right: { mode: 'push', size: '360px', animation: true, allowedModes: ['dialog'] } });`;
+
+const BOTTOM_SHEET: SplitBodyContainerOptions = {
+  mode: 'overlay',
+  size: '55vh',
+  tabs: { enabled: false },
+  gestures: { dismiss: true, snapPoints: ['25vh', '55vh', '85vh'] },
+  animation: { show: 'slide', hide: 'slide' },
+};
+
+const BOTTOM_SHEET_CODE = `registry.useBodyContainers({
+  right: true,
+  dialog: true,
+  bottom: {
+    mode: 'overlay',
+    size: '55vh',
+    tabs: { enabled: false },
+    gestures: { dismiss: true, snapPoints: ['25vh', '55vh', '85vh'] },
+    animation: { show: 'slide', hide: 'slide' },
+  },
+  default: 'right',
+});
+manager.open(NoteTabComponent, { containerKey: 'body-bottom' });`;
 
 const ENGINES_CODE = `// engines registered globally, by name; the first one is the default
 provideSplitWindows({
@@ -227,6 +250,24 @@ const dialogParent: SplitContainerOptions = {
       </div>
     </demo-example>
 
+    <demo-example
+      name="modes-gestures"
+      heading="Painel inferior com gestos"
+      [code]="bottomSheetCode"
+    >
+      <p>
+        Arraste a alça para ajustar a altura. Arraste para baixo além da menor parada para recolher.
+      </p>
+      <button
+        type="button"
+        class="demo-button"
+        data-action="open-bottom-sheet"
+        (click)="openBottomSheet()"
+      >
+        Abrir painel inferior
+      </button>
+    </demo-example>
+
     <demo-example name="modes-stack" heading="Painéis empilhados" [code]="stackCode">
       <div class="demo-actions">
         <button
@@ -350,6 +391,7 @@ export default class ModesPage implements OnDestroy {
 manager.open(NoteTabComponent, { containerKey: 'pilha-inline', openMode: 'auto' });
 manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
   readonly layoutsCode = LAYOUTS_CODE;
+  readonly bottomSheetCode = BOTTOM_SHEET_CODE;
   readonly enginesCode = ENGINES_CODE;
   readonly modesCode = MODES_CODE;
   readonly dialogCode = DIALOG_CODE;
@@ -470,6 +512,18 @@ manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
     });
     this.bodyChanged = true;
     this.manager.open(NoteTabComponent, { containerKey: 'body-right', title: 'Body push' });
+  }
+
+  openBottomSheet(): void {
+    if (this.manager.isContainerOpen('body-bottom')) return;
+    this.registry.useBodyContainers({
+      right: true,
+      dialog: true,
+      bottom: BOTTOM_SHEET,
+      default: 'right',
+    });
+    this.bodyChanged = true;
+    this.manager.open(NoteTabComponent, { containerKey: 'body-bottom', title: 'Painel inferior' });
   }
 
   ngOnDestroy(): void {
