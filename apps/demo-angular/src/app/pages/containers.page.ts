@@ -16,17 +16,17 @@ import {
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
 
-const CODE = `<!-- by directive, anywhere in the page -->
-<div splitContainer="esquerdo"></div>
+const DIRECTIVE_CODE = `<div splitContainer="esquerdo"></div>
 <div splitContainer="direito" [splitContainerOptions]="{ label: 'Painel direito' }"></div>
 
-// by code
-registry.registerContainer('programatico', hostElement, { maxTabs: 4 });
-
-// open in a container, or in the default one
-manager.open(NoteTabComponent, { containerKey: 'esquerdo', title: 'Esquerdo' });
-registry.setDefaultContainer('direito');
-manager.open(NoteTabComponent); // goes to 'direito'`;
+// Abra em um dos Containers pelo nome.
+manager.open(NoteTabComponent, { containerKey: 'esquerdo', title: 'esquerdo' });`;
+const REGISTRY_CODE = `registry.registerContainer('programatico', hostElement, { maxTabs: 4 });
+manager.open(NoteTabComponent, { containerKey: 'programatico', title: 'programatico' });
+// No fim da vida do host:
+registry.unregisterContainer('programatico');`;
+const DEFAULT_CODE = `registry.setDefaultContainer('direito');
+manager.open(NoteTabComponent, { title: 'Padrão' });`;
 
 @Component({
   imports: [DemoExampleComponent, SplitContainerDirective],
@@ -34,7 +34,7 @@ manager.open(NoteTabComponent); // goes to 'direito'`;
   template: `
     <h1>Containers</h1>
     <p>Containers são divs da aplicação registradas por chave, em qualquer posição da página.</p>
-    <demo-example name="containers" heading="Containers registrados" [code]="code">
+    <demo-example name="containers" heading="Registrar por diretiva" [code]="directiveCode">
       <div class="demo-actions">
         <button
           type="button"
@@ -52,27 +52,6 @@ manager.open(NoteTabComponent); // goes to 'direito'`;
         >
           Abrir no direito
         </button>
-        <button
-          type="button"
-          class="demo-button"
-          data-action="open-code"
-          (click)="open('programatico')"
-        >
-          Abrir no programático
-        </button>
-        <button type="button" class="demo-button" data-action="open-default" (click)="open()">
-          Abrir no padrão
-        </button>
-      </div>
-      <div class="demo-actions">
-        <label class="demo-field"
-          >Container padrão
-          <select data-field="default" (change)="setDefault($any($event.target).value)">
-            @for (key of keys(); track key) {
-              <option [value]="key" [selected]="key === defaultKey()">{{ key }}</option>
-            }
-          </select>
-        </label>
       </div>
       <div class="demo-grid">
         <div class="demo-host" data-host="esquerdo" splitContainer="esquerdo"></div>
@@ -82,8 +61,40 @@ manager.open(NoteTabComponent); // goes to 'direito'`;
           splitContainer="direito"
           [splitContainerOptions]="{ label: 'Painel direito' }"
         ></div>
-        <div class="demo-host" data-host="programatico" #programatico></div>
       </div>
+    </demo-example>
+    <demo-example name="registro-programatico" heading="Registrar por código" [code]="registryCode">
+      <button
+        type="button"
+        class="demo-button"
+        data-action="open-code"
+        (click)="open('programatico')"
+      >
+        Abrir no programático
+      </button>
+      <div class="demo-host" data-host="programatico" #programatico></div>
+    </demo-example>
+    <demo-example
+      name="container-padrao"
+      heading="Escolher o Container padrão"
+      [code]="defaultCode()"
+    >
+      <div class="demo-actions">
+        <label class="demo-field">
+          Container padrão
+          <select data-field="default" (change)="setDefault($any($event.target).value)">
+            @for (key of keys(); track key) {
+              <option [value]="key" [selected]="key === defaultKey()">{{ key }}</option>
+            }
+          </select>
+        </label>
+        <button type="button" class="demo-button" data-action="open-default" (click)="open()">
+          Abrir no padrão
+        </button>
+      </div>
+      <p role="status">
+        Destino atual: <code>{{ defaultKey() }}</code>
+      </p>
     </demo-example>
   `,
 })
@@ -91,7 +102,11 @@ export default class ContainersPage implements AfterViewInit, OnDestroy {
   private readonly manager = inject(SplitWindowManager);
   private readonly registry = inject(SplitContainerRegistry);
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('programatico');
-  readonly code = CODE;
+  readonly directiveCode = DIRECTIVE_CODE;
+  readonly registryCode = REGISTRY_CODE;
+  defaultCode(): string {
+    return DEFAULT_CODE.replace("'direito'", JSON.stringify(this.defaultKey() ?? 'direito'));
+  }
   readonly keys = signal<string[]>([]);
   readonly defaultKey = signal<string | null>(null);
   private previousDefault: string | null = null;

@@ -8,6 +8,7 @@ import {
 import { Subscription } from 'rxjs';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
+import { PanelExampleComponent, type PanelExample } from '../shared/panel-example.component';
 
 const CODE = `// numbering per group + title, inside each container
 manager.open(NoteTabComponent, { containerKey: 'abas', title: 'Contrato' });           // Contrato
@@ -22,7 +23,7 @@ manager.open(NoteTabComponent, { containerKey: 'abas', activate: false });
 ref.setTitle('Proposta');`;
 
 @Component({
-  imports: [DemoExampleComponent, SplitContainerDirective, FormsModule],
+  imports: [DemoExampleComponent, SplitContainerDirective, FormsModule, PanelExampleComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1>Abas e numeração</h1>
@@ -30,7 +31,7 @@ ref.setTitle('Proposta');`;
       A primeira aba de cada par grupo + título não mostra número; as seguintes recebem (2), (3)… O
       número é fixado na abertura, e uma aba nova pega o menor número livre.
     </p>
-    <demo-example name="tabs" heading="Títulos, grupos e ativação" [code]="code">
+    <demo-example name="tabs" heading="Numeração por grupo e título" [code]="code">
       <div class="demo-actions">
         <label class="demo-field">Título<input data-field="title" [(ngModel)]="title" /></label>
         <label class="demo-field">Grupo<input data-field="group" [(ngModel)]="group" /></label>
@@ -67,6 +68,7 @@ ref.setTitle('Proposta');`;
         >Novo título<input data-field="rename-to" [(ngModel)]="renameTo"
       /></label>
     </demo-example>
+    <demo-panel-example [example]="conditionalTabs" />
   `,
 })
 export default class TabsPage implements OnDestroy {
@@ -74,6 +76,14 @@ export default class TabsPage implements OnDestroy {
   private readonly subscription = new Subscription();
   readonly code = CODE;
   readonly refs = signal<readonly SplitWindowRef[]>([]);
+  readonly conditionalTabs: PanelExample = {
+    id: 'abas-sob-demanda',
+    title: 'Mostrar abas só quando houver mais de uma',
+    description:
+      'Abra dois Contents no mesmo Painel. Feche um para recuperar o layout sem a barra de abas.',
+    options: { tabs: { showWhenMultiple: true } },
+    actions: [{ label: 'Adicionar Content' }],
+  };
   title = 'Contrato';
   group = '';
   activate = true;

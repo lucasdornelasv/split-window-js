@@ -595,12 +595,12 @@ test.describe('Fechamento', () => {
   test('a dirty form asks before closing; force skips the check', async ({ page }) => {
     await gotoPage(page, 'fechamento');
     await page.locator('[data-action="open-form"]').click();
-    await container(page, 'fechamento').locator('.form-tab__input').fill('abc');
-    await tab(page, 'fechamento', 'Formulário').locator('.split-tab__close').click();
+    await container(page, 'fechamento-form').locator('.form-tab__input').fill('abc');
+    await tab(page, 'fechamento-form', 'Formulário').locator('.split-tab__close').click();
     await expect(page.locator('dialog.demo-confirm')).toBeVisible();
     await page.locator('dialog.demo-confirm [data-answer="no"]').click();
     await page.locator('[data-action="force"]').click();
-    await expect(tabLabels(page, 'fechamento')).toHaveCount(0);
+    await expect(tabLabels(page, 'fechamento-form')).toHaveCount(0);
   });
 });
 

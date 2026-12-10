@@ -3,7 +3,8 @@ import {
   SplitContainerRegistry,
   SplitWindowManager,
   type SplitBodyContainersConfig,
-  type SplitBodySide,
+  type SplitBodyPlacement,
+  type SplitWindowRef,
 } from '@split-window/angular';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
@@ -11,8 +12,10 @@ import { NoteTabComponent } from '../shared/tabs';
 const CONFIGS: Record<string, { label: string; config?: SplitBodyContainersConfig; code: string }> =
   {
     minimal: {
-      label: 'Mínima',
-      code: `registry.useBodyContainers(); // body-right as the default, plus body-dialog`,
+      label: 'Configuração mínima e diálogo global',
+      code: `registry.useBodyContainers();
+manager.open(NoteTabComponent); // body-right
+manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`,
     },
     full: {
       label: 'Quatro lados',
@@ -41,6 +44,15 @@ const CONFIGS: Record<string, { label: string; config?: SplitBodyContainersConfi
   default: 'right',
 });`,
     },
+    tint: {
+      label: 'Diálogo com blur e sem escurecimento',
+      config: { dialog: { backdrop: { opacity: 0, blur: 8 } }, default: 'dialog' },
+      code: `registry.useBodyContainers({
+  dialog: { backdrop: { opacity: 0, blur: 8 } },
+  default: 'dialog',
+});
+manager.open(NoteTabComponent);`,
+    },
     push: {
       label: 'Direita empurrando',
       config: { right: { size: '360px', mode: 'push', animation: true }, default: 'right' },
@@ -58,55 +70,60 @@ const CONFIGS: Record<string, { label: string; config?: SplitBodyContainersConfi
   template: `
     <h1>Containers do body</h1>
     <p>
-      Até quatro painéis fixos nas bordas da janela, criados no primeiro <code>open()</code> e
-      fechados quando ficam vazios. Reconfigurar substitui a configuração anterior: lados não
-      informados são desabilitados e as abas deles recebem
-      <code>dismiss('container-removed')</code>.
+      Os Containers do body ficam nas bordas da janela ou no diálogo global. Cada configuração
+      substitui a anterior.
     </p>
-    <demo-example name="body" heading="Configuração e reconfiguração" [code]="code()">
-      <div class="demo-actions">
-        @for (entry of configs; track entry[0]) {
-          <button
-            type="button"
-            class="demo-button"
-            [class.primary]="current() === entry[0]"
-            [attr.data-config]="entry[0]"
-            (click)="apply(entry[0])"
-          >
-            {{ entry[1].label }}
-          </button>
+    @for (entry of configs; track entry[0]) {
+      <demo-example
+        [name]="'body-' + entry[0]"
+        [heading]="entry[1].label"
+        [code]="entry[1].code"
+        [resettable]="current() === entry[0]"
+        (restart)="resetActive()"
+      >
+        <button
+          type="button"
+          class="demo-button"
+          [class.primary]="current() !== entry[0]"
+          [attr.data-config]="entry[0]"
+          [attr.aria-pressed]="current() === entry[0]"
+          (click)="apply(entry[0])"
+        >
+          {{ current() === entry[0] ? 'Cenário ativo' : 'Ativar cenário' }}
+        </button>
+        @if (current() === entry[0]) {
+          <div class="demo-actions">
+            @for (side of sides; track side) {
+              <button
+                type="button"
+                class="demo-button"
+                [attr.data-open-side]="side"
+                [disabled]="!enabled(side)"
+                (click)="open(side)"
+              >
+                {{ side === 'dialog' ? 'Abrir diálogo global' : 'Abrir em body-' + side }}
+              </button>
+            }
+          </div>
+          <p>
+            Padrão atual: <code data-field="default">{{ defaultKey() ?? 'nenhum' }}</code>
+          </p>
         }
-      </div>
-      <div class="demo-actions">
-        @for (side of sides; track side) {
-          <button
-            type="button"
-            class="demo-button"
-            [attr.data-open-side]="side"
-            [disabled]="!enabled(side)"
-            (click)="open(side)"
-          >
-            Abrir em body-{{ side }}
-          </button>
-        }
-      </div>
-      <p>
-        Padrão atual: <code data-field="default">{{ defaultKey() ?? 'nenhum' }}</code>
-      </p>
-    </demo-example>
+      </demo-example>
+    }
   `,
 })
 export default class BodyPage implements OnDestroy {
   private readonly manager = inject(SplitWindowManager);
   private readonly registry = inject(SplitContainerRegistry);
   readonly configs = Object.entries(CONFIGS);
-  readonly sides: SplitBodySide[] = ['left', 'right', 'top', 'bottom'];
+  readonly sides: SplitBodyPlacement[] = ['left', 'right', 'top', 'bottom', 'dialog'];
   readonly current = signal('minimal');
-  readonly code = signal(CONFIGS['minimal']!.code);
   readonly defaultKey = signal(this.registry.getDefaultContainer());
   private readonly version = signal(0);
+  private readonly contents = new Set<SplitWindowRef>();
 
-  enabled(side: SplitBodySide): boolean {
+  enabled(side: SplitBodyPlacement): boolean {
     this.version();
     return this.registry.hasContainer(`body-${side}`);
   }
@@ -115,16 +132,30 @@ export default class BodyPage implements OnDestroy {
     const entry = CONFIGS[name]!;
     this.registry.useBodyContainers(entry.config);
     this.current.set(name);
-    this.code.set(entry.code);
     this.defaultKey.set(this.registry.getDefaultContainer());
     this.version.update((v) => v + 1);
   }
 
-  open(side: SplitBodySide): void {
-    this.manager.open(NoteTabComponent, { containerKey: `body-${side}`, title: `Aba ${side}` });
+  open(side: SplitBodyPlacement): void {
+    const ref = this.manager.open(NoteTabComponent, {
+      containerKey: `body-${side}`,
+      title: `Aba ${side}`,
+    });
+    if (ref.rejected) return;
+    this.contents.add(ref);
+    ref.destroyed.subscribe(() => this.contents.delete(ref));
+  }
+
+  async resetActive(): Promise<void> {
+    for (const side of this.sides) {
+      if (this.enabled(side)) {
+        await this.manager.dismissAll({ containerKey: `body-${side}`, force: true });
+      }
+    }
   }
 
   ngOnDestroy(): void {
+    for (const ref of this.contents) void ref.destroy();
     // Back to the app configuration.
     if (this.current() !== 'minimal') this.registry.useBodyContainers();
   }

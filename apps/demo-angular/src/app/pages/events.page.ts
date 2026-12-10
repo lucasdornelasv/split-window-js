@@ -12,6 +12,7 @@ import {
   type SplitWindowRef,
 } from '@split-window/angular';
 import { Subscription, merge, map } from 'rxjs';
+import { ContentLifecycleComponent } from '../shared/content-lifecycle.component';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
 
@@ -34,12 +35,14 @@ manager.tabRejected.subscribe((e) => ...);
 manager.containerStateChanged.subscribe(({ key, open, expanded }) => ...);`;
 
 @Component({
-  imports: [DemoExampleComponent, SplitContainerDirective],
+  imports: [DemoExampleComponent, SplitContainerDirective, ContentLifecycleComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1>Eventos</h1>
-    <p>Log ao vivo dos eventos das refs, e do manager.</p>
-    <demo-example name="events" heading="Log de eventos" [code]="code">
+    <p>
+      Acompanhe os eventos do Manager, os vínculos do Content e o ciclo de vida das referências.
+    </p>
+    <demo-example name="events" heading="Eventos de movimentação e abertura" [code]="code">
       <div class="demo-actions">
         <button type="button" class="demo-button primary" data-action="open" (click)="open()">
           Abrir aba
@@ -65,6 +68,7 @@ manager.containerStateChanged.subscribe(({ key, open, expanded }) => ...);`;
       </div>
       <pre class="demo-log" data-log="events">{{ log().join('\\n') }}</pre>
     </demo-example>
+    <demo-content-lifecycle />
   `,
 })
 export default class EventsPage implements OnInit, OnDestroy {

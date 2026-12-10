@@ -20,16 +20,15 @@ manager.open(NoteTabComponent, {
 });
 manager.open(NoteTabComponent, { title: 'Observable', canClose: () => of(true).pipe(delay(300)) });
 
-// from inside the component
-constructor() {
-  inject(SplitActiveWindow).setCanClose(() => !this.dirty() || this.confirmDiscard());
-}
-
-// force skips the check
-ref.dismiss('forced', { force: true });
-
 // close all, in sequence, waiting for each confirmation
 const { closed, kept } = await manager.dismissAll({ containerKey: 'fechamento' });`;
+const FORM_CODE = `// Dentro do formulário:
+const content = inject(SplitActiveContentRef);
+content.setCanClose(() => !this.dirty() || this.confirmDiscard());
+
+// Da página que abre o Content:
+const ref = manager.open(FormTabComponent, { containerKey: 'fechamento-form' });
+await ref.dismiss('forced', { force: true });`;
 
 @Component({
   imports: [DemoExampleComponent, SplitContainerDirective],
@@ -41,7 +40,7 @@ const { closed, kept } = await manager.dismissAll({ containerKey: 'fechamento' }
       <code>force</code>. O botão de fechar tudo percorre as abas em ordem, ativa cada aba que pede
       confirmação e continua depois da resposta.
     </p>
-    <demo-example name="closing" heading="closable, canClose, force e fechar tudo" [code]="code">
+    <demo-example name="closing" heading="Fechar uma sequência com guards" [code]="code">
       <div class="demo-actions">
         <button type="button" class="demo-button" data-action="open-pinned" (click)="openPinned()">
           Aba fixa
@@ -65,14 +64,6 @@ const { closed, kept } = await manager.dismissAll({ containerKey: 'fechamento' }
         >
           canClose Observable
         </button>
-        <button type="button" class="demo-button" data-action="open-form" (click)="openForm()">
-          Formulário
-        </button>
-      </div>
-      <div class="demo-actions">
-        <button type="button" class="demo-button" data-action="force" (click)="forceLast()">
-          Fechar a última com force
-        </button>
         <button
           type="button"
           class="demo-button primary"
@@ -85,12 +76,37 @@ const { closed, kept } = await manager.dismissAll({ containerKey: 'fechamento' }
       <div class="demo-host" data-host="fechamento" splitContainer="fechamento"></div>
       <pre class="demo-log" data-log="closing">{{ log().join('\\n') }}</pre>
     </demo-example>
+    <demo-example
+      name="formulario-com-guard"
+      heading="Proteger um formulário e forçar o fechamento"
+      [code]="formCode"
+    >
+      <p>
+        Preencha o formulário e tente fechar pelo X. Use force para fechar mesmo com dados
+        pendentes.
+      </p>
+      <div class="demo-actions">
+        <button
+          type="button"
+          class="demo-button primary"
+          data-action="open-form"
+          (click)="openForm()"
+        >
+          Abrir formulário
+        </button>
+        <button type="button" class="demo-button" data-action="force" (click)="forceLast()">
+          Forçar fechamento
+        </button>
+      </div>
+      <div class="demo-host" splitContainer="fechamento-form"></div>
+    </demo-example>
   `,
 })
 export default class ClosingPage {
   private readonly manager = inject(SplitWindowManager);
   private readonly confirm = inject(ConfirmService);
   readonly code = CODE;
+  readonly formCode = FORM_CODE;
   readonly log = signal<string[]>([]);
 
   openPinned(): void {
@@ -135,12 +151,12 @@ export default class ClosingPage {
 
   openForm(): void {
     this.track(
-      this.manager.open(FormTabComponent, { containerKey: 'fechamento', title: 'Formulário' }),
+      this.manager.open(FormTabComponent, { containerKey: 'fechamento-form', title: 'Formulário' }),
     );
   }
 
   forceLast(): void {
-    const tabs = this.manager.getTabs('fechamento');
+    const tabs = this.manager.getTabs('fechamento-form');
     void tabs[tabs.length - 1]?.dismiss('forced', { force: true });
   }
 

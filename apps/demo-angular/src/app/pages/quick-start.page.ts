@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  TemplateRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { SplitWindowManager, type SplitWindowRef } from '@split-window/angular';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
@@ -16,6 +24,15 @@ open() {
   const ref = this.manager.open(NoteTabComponent, { title: 'Nota' });
   ref.result.subscribe({ next: (value) => console.log('closed with', value), error: () => {} });
 }`;
+
+const TEMPLATE_CODE = `<ng-template #nota let-content="content">
+  <p>Conteúdo criado a partir de um template.</p>
+  <button (click)="content.close('template concluído')">Concluir</button>
+</ng-template>
+
+// No componente Angular
+readonly nota = viewChild.required<TemplateRef<unknown>>('nota');
+manager.open(nota(), { title: 'Template' });`;
 
 const REQUEST_CODE = `// the tab as a request: emits the close result and completes
 const ref = this.manager.open(NoteTabComponent, { title: 'Pedido', inputs: { text: 'Aguardando' } });
@@ -45,6 +62,18 @@ ref.setInputData({ text: 'Atualizado' });`;
         </button>
       </div>
       <p>Abra várias vezes para ver a numeração: Nota, Nota (2), Nota (3)…</p>
+    </demo-example>
+
+    <demo-example name="abrir-template" heading="Abrir um TemplateRef" [code]="templateCode">
+      <button type="button" class="demo-button primary" (click)="openTemplate()">
+        Abrir template
+      </button>
+      <ng-template #nota let-content="content">
+        <p>Conteúdo criado a partir de um template.</p>
+        <button type="button" class="demo-button" (click)="content.close('template concluído')">
+          Concluir
+        </button>
+      </ng-template>
     </demo-example>
 
     <demo-example name="request" heading="A aba como requisição" [code]="requestCode">
@@ -82,6 +111,8 @@ export default class QuickStartPage {
   private readonly manager = inject(SplitWindowManager);
   private readonly destroyRef = inject(DestroyRef);
   readonly code = CODE;
+  readonly templateCode = TEMPLATE_CODE;
+  readonly nota = viewChild.required<TemplateRef<unknown>>('nota');
   readonly requestCode = REQUEST_CODE;
   readonly pending = signal<SplitWindowRef | null>(null);
   readonly status = signal('nenhuma');
@@ -89,6 +120,10 @@ export default class QuickStartPage {
 
   open(): void {
     this.manager.open(NoteTabComponent, { title: 'Nota' });
+  }
+
+  openTemplate(): void {
+    this.manager.open(this.nota(), { title: 'Template' });
   }
 
   openRequest(): void {

@@ -18,6 +18,7 @@ import {
 } from '@split-window/angular';
 import { defaultAnimationPreset, type SplitLength } from '@split-window/core';
 import { DEMO_DIALOG_MODE } from '../shared/dialog-mode';
+import { Code, literal } from '../shared/example-code';
 
 /** Containers of the playground: three of the page, the four body sides and the body dialog. */
 export const CUSTOM_KEYS = ['esquerdo', 'direito', 'inferior'] as const;
@@ -280,11 +281,6 @@ export function initialState(): PlaygroundState {
   };
 }
 
-/** A piece of code printed as it is by `literal()` (calls like `spring()`). */
-export class Code {
-  constructor(readonly text: string) {}
-}
-
 /** Easing of a phase: the easing object, or the code that builds it. */
 function easingOf(p: PhaseConfig, asCode: boolean): unknown {
   switch (p.easing) {
@@ -488,23 +484,6 @@ function panelDimensions(width: string, height: string) {
   return { ...(width && { width }), ...(height && { height }) };
 }
 
-/** A value as TypeScript code in the Prettier style of the repository (trailing commas). */
-export function literal(value: unknown, indent = ''): string {
-  const code: string[] = [];
-  const json =
-    JSON.stringify(
-      value,
-      (_key, v: unknown) => (v instanceof Code ? `@@code${code.push(v.text) - 1}@@` : v),
-      2,
-    ) ?? 'undefined';
-  return json
-    .replace(/"([a-zA-Z_$][\w$]*)":/g, '$1:')
-    .replace(/"/g, "'")
-    .replace(/([^{[,\s])(?=\n\s*[}\]])/g, '$1,')
-    .replace(/'@@code(\d+)@@'/g, (_m, i: string) => code[Number(i)])
-    .replace(/\n/g, `\n${indent}`);
-}
-
 const hostName = (key: CustomKey) => `host${key[0].toUpperCase()}${key.slice(1)}`;
 
 /** Code equivalent to the playground state, ready to copy. */
@@ -584,4 +563,92 @@ export function playgroundCode(s: PlaygroundState): string {
   return helpers.length
     ? `import { ${helpers.join(', ')} } from '@split-window/angular';\n\n${code}`
     : code;
+}
+
+export const PLAYGROUND_SCENARIOS: readonly {
+  id: string;
+  title: string;
+  target: ContainerKey;
+  config: Partial<ContainerConfig>;
+}[] = [
+  {
+    id: 'dialogo-blur',
+    title: 'Diálogo com blur e sem escurecimento',
+    target: 'esquerdo',
+    config: { mode: 'dialog', position: { viewport: false }, backdrop: { opacity: 0, blur: 8 } },
+  },
+  {
+    id: 'dialogo-ancorado',
+    title: 'Diálogo ancorado no pai',
+    target: 'esquerdo',
+    config: {
+      mode: 'dialogo-demo',
+      maxTabs: 2,
+      position: {
+        viewport: false,
+        horizontal: 'right',
+        vertical: 'bottom',
+        margin: '0 16px 1rem 0',
+      },
+      backdrop: { viewport: false, blockOutsideClick: false },
+    },
+  },
+  {
+    id: 'painel-lateral',
+    title: 'Painel lateral em push',
+    target: 'direito',
+    config: { mode: 'push', size: '320px', animation: true, closeWhenEmpty: true },
+  },
+  {
+    id: 'push-no-body',
+    title: 'Push no body com opção de diálogo',
+    target: 'body-right',
+    config: { mode: 'push', size: '360px', animation: true, dialogChoice: true },
+  },
+  {
+    id: 'bottom-sheet',
+    title: 'Painel inferior com gestos',
+    target: 'body-bottom',
+    config: {
+      mode: 'overlay',
+      size: '55vh',
+      tabsEnabled: false,
+      snapPoints: '25vh, 55vh, 85vh',
+      gesturesDismiss: true,
+      animation: true,
+    },
+  },
+  {
+    id: 'pilha',
+    title: 'Pilha e abas quando houver mais de uma',
+    target: 'esquerdo',
+    config: {
+      stackEnabled: true,
+      stackMax: 2,
+      tabsEnabled: true,
+      showWhenMultiple: true,
+      maxTabs: 3,
+      openPreference: 'painel',
+    },
+  },
+  {
+    id: 'atencao-customizada',
+    title: 'Diálogo com animação de atenção',
+    target: 'body-dialog',
+    config: {
+      animation: true,
+      attentionEnabled: true,
+      attention: { ...emptyPhase(), preset: 'slide-com-giro', duration: 420, origin: 'left' },
+    },
+  },
+];
+
+export function scenarioState(id: string): { state: PlaygroundState; selected: ContainerKey } {
+  const state = initialState();
+  const scenario = PLAYGROUND_SCENARIOS.find((entry) => entry.id === id);
+  if (!scenario) return { state, selected: 'esquerdo' };
+  const { target, config } = scenario;
+  state.containers[target] = { ...state.containers[target], ...config, enabled: true };
+  state.open.target = target;
+  return { state, selected: target };
 }

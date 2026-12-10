@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, signal, type OnDestroy } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  signal,
+  type OnDestroy,
+} from '@angular/core';
 import {
   SplitContainerDirective,
   SplitContainerRegistry,
@@ -8,10 +15,12 @@ import {
   type SplitBodyContainerOptions,
   type SplitContainerOptions,
   type SplitModeSettings,
+  type SplitWindowRef,
 } from '@split-window/angular';
 import { CssSplitAnimationEngine } from '@split-window/css-animation';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
+import { Code, literal } from '../shared/example-code';
 
 /** A mode by class: extends the built-in push and adds its own settings. */
 export class CompactPushMode extends PushSplitContainerMode {
@@ -45,19 +54,6 @@ function clipEngine(ctx: SplitAnimationContext): Promise<void> | void {
   );
 }
 
-const LAYOUTS_CODE = `<!-- push: the host grows and pushes the content -->
-<div splitContainer="modo-push" [splitContainerOptions]="{
-  mode: 'push', side: 'right', size: '320px', closeWhenEmpty: true, animation: true
-}"></div>
-
-<!-- overlay: the host is an anchor; the panel floats over the content -->
-<div splitContainer="modo-overlay" [splitContainerOptions]="{
-  mode: 'overlay', side: 'right', size: '320px', closeWhenEmpty: true, animation: true
-}"></div>
-
-<!-- body: push instead of overlay -->
-registry.useBodyContainers({ right: { mode: 'push', size: '360px', animation: true, allowedModes: ['dialog'] } });`;
-
 const BOTTOM_SHEET: SplitBodyContainerOptions = {
   mode: 'overlay',
   size: '55vh',
@@ -80,68 +76,76 @@ const BOTTOM_SHEET_CODE = `registry.useBodyContainers({
 });
 manager.open(NoteTabComponent, { containerKey: 'body-bottom' });`;
 
-const ENGINES_CODE = `// engines registered globally, by name; the first one is the default
+const ENGINE_SETUP: Record<string, string> = {
+  'preset-css': `import { CssSplitAnimationEngine } from '@split-window/css-animation';
+import { POP_CSS_PRESET } from './pop-preset';
 provideSplitWindows({
-  animationEngines: {
-    css: new CssSplitAnimationEngine(),
-    keyframes: () => new KeyframesSplitAnimationEngine(),
-  },
-});
-{ animation: true }                       // css (the first registered)
-{ animation: { engine: 'keyframes' } }    // by name
-{ animation: { engine: 'none' } }         // noop: events only, nothing moves
-
-// presets of your own, added to each engine with addPreset (it returns the engine)
+  animationEngines: { css: new CssSplitAnimationEngine().addPreset('pop', POP_CSS_PRESET) },
+});`,
+  'preset-keyframes': `import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';
+import { POP_KEYFRAMES_PRESET } from './pop-preset';
 provideSplitWindows({
-  animationEngines: {
-    css: new CssSplitAnimationEngine().addPreset('pop', {
-      variables: { '--pop-scale': '0.92' },
-      styles: \`[data-split-animation='pop']:is(.split-enter-from, .split-hiding) {
-        opacity: 0; transform: scale(var(--pop-scale)); } ...\`,
-    }),
-    keyframes: new KeyframesSplitAnimationEngine().addPreset('pop', {
-      show: [{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 1, transform: 'none' }],
-    }),
-  },
-});
-{ mode: 'overlay', animation: { engine: 'css', preset: 'pop', duration: 300 } }
-{ mode: 'overlay', animation: { engine: 'keyframes', duration: 300, show: 'pop', hide: 'slide' } }
-
-// an engine by class, extending the CSS engine
+  animationEngines: { keyframes: new KeyframesSplitAnimationEngine().addPreset('pop', POP_KEYFRAMES_PRESET) },
+});`,
+  'motor-nome': `import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';
+provideSplitWindows({ animationEngines: { keyframes: new KeyframesSplitAnimationEngine() } });`,
+  'motor-classe': `import { CssSplitAnimationEngine } from '@split-window/css-animation';
 class SlowCssEngine extends CssSplitAnimationEngine {
   protected override duration() { return '700ms'; }
-}
-{ mode: 'overlay', animation: { engine: SlowCssEngine } }
-
-// an engine by function: gets elements, frames (from/to), signal and started()
-function clipEngine(ctx: SplitAnimationContext) {
+}`,
+  'motor-funcao': `function clipEngine(ctx: SplitAnimationContext): Promise<void> {
+  const frames = [{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0 0)' }];
+  const animation = ctx.elements.shell.animate(
+    ctx.phase === 'show' ? frames : frames.reverse(),
+    { duration: 320, easing: 'ease-out', fill: 'both' },
+  );
   ctx.started();
-  const a = ctx.elements.shell.animate(frames, { duration: 320, fill: 'both' });
-  ctx.signal.addEventListener('abort', () => a.cancel());
-  return a.finished.then(() => a.cancel());
-}
-{ mode: 'overlay', animation: clipEngine }`;
-
-const MODES_CODE = `// global, in provideSplitWindows()
-provideSplitWindows({
-  modes: {
-    drawer: { extends: 'overlay', size: '300px', panelClass: 'demo-drawer',
-              animation: { preset: 'slide', duration: 260 } },
-  },
-});
-{ mode: 'drawer', closeWhenEmpty: true }
-
-// by class (created with DI, can inject())
-class CompactPushMode extends PushSplitContainerMode {
-  override settings() {
+  ctx.signal.addEventListener('abort', () => animation.cancel());
+  return animation.finished.then(() => animation.cancel(), () => undefined);
+}`,
+};
+const MODE_SETUP: Record<string, string> = {
+  'modo-drawer': `provideSplitWindows({
+  modes: { drawer: {
+    extends: 'overlay', size: '300px', panelClass: 'demo-drawer',
+    animation: { preset: 'slide', duration: 260 },
+  } },
+});`,
+  'modo-classe': `class CompactPushMode extends PushSplitContainerMode {
+  override settings(): SplitModeSettings {
     return { size: '240px', panelClass: 'demo-compact', animation: { preset: 'collapse' } };
   }
-}
-{ mode: CompactPushMode, closeWhenEmpty: true }
+}`,
+  'modo-esquerda': `provideSplitWindows({
+  modes: { drawer: { extends: 'overlay', size: '300px', animation: { preset: 'slide', duration: 260 } } },
+});`,
+};
 
-// local object over a global mode, and a function
-{ mode: { extends: 'drawer', side: 'left', hostClass: 'demo-left' } }
-{ mode: (ctx) => (window.innerWidth < 800 ? 'overlay' : 'push') }`;
+const ATTENTION_SETUP = `import { slideTransform, type AnimationDescriptor } from '@split-window/angular';
+
+const SLIDE_COM_GIRO: AnimationDescriptor<HTMLElement> = {
+  attention: ({ options, side }) => {
+    const origin = options.origin === 'center' ? side : options.origin;
+    const rest = slideTransform(origin, 0) + ' rotate(0deg)';
+    const out = slideTransform(origin, options.distance) + ' rotate(360deg)';
+    return [{ target: 'shell', frames: [
+      { offset: 0, transform: rest },
+      { offset: 0.5, transform: out },
+      { offset: 1, transform: rest },
+    ] }];
+  },
+};
+
+provideSplitWindows({ animations: { 'slide-com-giro': SLIDE_COM_GIRO } });`;
+
+const BODY_PUSH_CODE = `registry.useBodyContainers({
+  right: { mode: 'push', size: '360px', animation: true, allowedModes: ['dialog'] },
+  dialog: true,
+  default: 'right',
+});
+manager.open(NoteTabComponent, { containerKey: 'body-right' });
+const [panelKey] = manager.getPanelKeys('body-right');
+manager.setPanelMode(panelKey, 'dialog');`;
 
 const DIALOG_CODE = `import { provideSplitWindows, type SplitContainerOptions } from '@split-window/angular';
 
@@ -157,20 +161,7 @@ provideSplitWindows({
       animation: { show: 'scale', hide: 'fade', attention: 'pulse' },
     },
   },
-});
-
-const dialogViewport: SplitContainerOptions = { mode: 'dialogo-demo' };
-const dialogParent: SplitContainerOptions = {
-  mode: 'dialogo-demo',
-  maxTabs: 2,
-  backdrop: { viewport: false, blockOutsideClick: false },
-  position: {
-    viewport: false,
-    horizontal: 'right',
-    vertical: 'bottom',
-    margin: { right: 16, bottom: '1rem' },
-  },
-};`;
+});`;
 
 @Component({
   imports: [DemoExampleComponent, SplitContainerDirective],
@@ -184,34 +175,61 @@ const dialogParent: SplitContainerOptions = {
       e só é destruída no fim.
     </p>
 
-    <demo-example name="modes-layouts" heading="push e overlay" [code]="layoutsCode">
-      <div class="demo-actions">
-        <button
-          type="button"
-          class="demo-button"
-          data-action="open-push"
-          (click)="open('modo-push')"
-        >
-          Abrir no push
-        </button>
-        <button
-          type="button"
-          class="demo-button"
-          data-action="open-overlay"
-          (click)="open('modo-overlay')"
-        >
-          Abrir no overlay
-        </button>
-        <button type="button" class="demo-button" data-action="body-push" (click)="bodyPush()">
-          Body em push
-        </button>
-      </div>
+    <demo-example
+      name="layout-inline"
+      heading="Inline no fluxo da página"
+      [code]="inlineCode"
+      [resettable]="true"
+      (restart)="clear('modo-inline')"
+    >
+      <button type="button" class="demo-button primary" (click)="open('modo-inline')">
+        Abrir no inline
+      </button>
       <div class="modes-row">
-        <div class="modes-content">Conteúdo da página: encolhe quando o push abre.</div>
+        <div class="modes-content">O Painel ocupa seu próprio espaço no layout.</div>
+        <div splitContainer="modo-inline" [splitContainerOptions]="inline"></div>
+      </div>
+    </demo-example>
+
+    <demo-example
+      name="layout-push"
+      heading="Push desloca o conteúdo"
+      [code]="pushCode"
+      preset="painel-lateral"
+      [resettable]="true"
+      (restart)="clear('modo-push')"
+    >
+      <button
+        type="button"
+        class="demo-button primary"
+        data-action="open-push"
+        (click)="open('modo-push')"
+      >
+        Abrir no push
+      </button>
+      <div class="modes-row">
+        <div class="modes-content">A área de conteúdo encolhe quando o Painel abre.</div>
         <div data-host="modo-push" splitContainer="modo-push" [splitContainerOptions]="push"></div>
       </div>
+    </demo-example>
+
+    <demo-example
+      name="layout-overlay"
+      heading="Overlay cobre o conteúdo"
+      [code]="overlayCode"
+      [resettable]="true"
+      (restart)="clear('modo-overlay')"
+    >
+      <button
+        type="button"
+        class="demo-button primary"
+        data-action="open-overlay"
+        (click)="open('modo-overlay')"
+      >
+        Abrir no overlay
+      </button>
       <div class="modes-row">
-        <div class="modes-content">Conteúdo da página: fica por baixo do overlay.</div>
+        <div class="modes-content">A área continua do mesmo tamanho sob o Painel.</div>
         <div
           data-host="modo-overlay"
           splitContainer="modo-overlay"
@@ -220,30 +238,67 @@ const dialogParent: SplitContainerOptions = {
       </div>
     </demo-example>
 
-    <demo-example name="modes-dialog" heading="Diálogo e padrões por modo" [code]="dialogCode">
-      <div class="demo-actions">
-        <button
-          type="button"
-          class="demo-button"
-          data-action="dialog-viewport"
-          (click)="openPair('dialog-viewport')"
-        >
-          Abrir duas abas no diálogo central
-        </button>
-        <button
-          type="button"
-          class="demo-button"
-          data-action="dialog-parent"
-          (click)="openPair('dialog-parent')"
-        >
-          Abrir duas abas no diálogo ancorado
-        </button>
-      </div>
+    <demo-example
+      name="body-push-dialog"
+      heading="Trocar um Painel de push para diálogo"
+      [code]="bodyPushCode"
+      preset="push-no-body"
+      [resettable]="true"
+      (restart)="clear('body-right')"
+    >
       <p>
-        O primeiro diálogo recusa a segunda aba. O segundo sobrescreve
-        <code>maxTabs</code> e mantém duas abas.
+        Abra o Painel e altere a apresentação pelo menu de três pontos. O texto digitado no Content
+        é preservado.
       </p>
+      <button
+        type="button"
+        class="demo-button primary"
+        data-action="body-push"
+        (click)="bodyPush()"
+      >
+        Abrir na borda direita
+      </button>
+    </demo-example>
+
+    <demo-example
+      name="dialogo-central"
+      heading="Diálogo central e padrões do modo"
+      [code]="dialogViewportCode"
+      [resettable]="true"
+      (restart)="clear('dialog-viewport')"
+    >
+      <p>O modo registrado permite uma aba, então a segunda abertura é cancelada.</p>
+      <button
+        type="button"
+        class="demo-button primary"
+        data-action="dialog-viewport"
+        (click)="openPair('dialog-viewport')"
+      >
+        Tentar abrir duas abas
+      </button>
       <div splitContainer="dialog-viewport" [splitContainerOptions]="dialogViewport"></div>
+    </demo-example>
+
+    <demo-example
+      name="dialogo-ancorado"
+      heading="Diálogo ancorado no pai"
+      [code]="dialogParentCode"
+      preset="dialogo-ancorado"
+      [resettable]="true"
+      (restart)="clear('dialog-parent')"
+    >
+      <p>
+        O Container sobrescreve o limite do modo e ancora o diálogo no canto inferior direito do
+        pai.
+      </p>
+      <button
+        type="button"
+        class="demo-button primary"
+        data-action="dialog-parent"
+        (click)="openPair('dialog-parent')"
+      >
+        Abrir duas abas
+      </button>
       <div class="modes-row modes-dialog-area" data-dialog-area>
         <div class="modes-content">Área de referência do diálogo ancorado</div>
         <div splitContainer="dialog-parent" [splitContainerOptions]="dialogParent"></div>
@@ -254,6 +309,9 @@ const dialogParent: SplitContainerOptions = {
       name="modes-gestures"
       heading="Painel inferior com gestos"
       [code]="bottomSheetCode"
+      preset="bottom-sheet"
+      [resettable]="true"
+      (restart)="clear('body-bottom')"
     >
       <p>
         Arraste a alça para ajustar a altura. Arraste para baixo além da menor parada para recolher.
@@ -268,84 +326,121 @@ const dialogParent: SplitContainerOptions = {
       </button>
     </demo-example>
 
-    <demo-example name="modes-stack" heading="Painéis empilhados" [code]="stackCode">
-      <div class="demo-actions">
-        <button
-          type="button"
-          class="demo-button"
-          data-action="open-stack-inline"
-          (click)="open('pilha-inline')"
-        >
-          Abrir em Resultados
-        </button>
-        <button
-          type="button"
-          class="demo-button"
-          data-action="open-stack-dialog"
-          (click)="open('body-dialog')"
-        >
-          Abrir diálogo
-        </button>
-      </div>
+    <demo-example
+      name="pilha-inline"
+      heading="Empilhar Painéis inline"
+      [code]="stackCode"
+      preset="pilha"
+      [resettable]="true"
+      (restart)="clear('pilha-inline')"
+    >
+      <p>
+        Abra três Contents. Os dois primeiros recebem Painéis próprios e o terceiro abre como aba em
+        um Painel existente.
+      </p>
+      <button
+        type="button"
+        class="demo-button primary"
+        data-action="open-stack-inline"
+        (click)="open('pilha-inline')"
+      >
+        Abrir em Resultados
+      </button>
       <div
         data-host="pilha-inline"
         splitContainer="pilha-inline"
         [splitContainerOptions]="inlineStack"
       ></div>
     </demo-example>
-
-    <demo-example name="modes-engines" heading="Motores de animação" [code]="enginesCode">
-      <div class="demo-actions">
-        @for (key of engineKeys; track key) {
-          <button type="button" class="demo-button" [attr.data-open]="key" (click)="open(key)">
-            Abrir em {{ key }}
-          </button>
-        }
-      </div>
-      @for (key of engineKeys; track key) {
-        <div class="modes-row">
-          <div class="modes-content">{{ key }}</div>
-          <div
-            [attr.data-host]="key"
-            [splitContainer]="key"
-            [splitContainerOptions]="engines[key]"
-          ></div>
-        </div>
-      }
+    <demo-example
+      name="pilha-dialogo"
+      heading="Abrir diálogos independentes"
+      [code]="stackDialogCode"
+      [resettable]="true"
+      (restart)="clear('body-dialog')"
+    >
+      <button
+        type="button"
+        class="demo-button primary"
+        data-action="open-stack-dialog"
+        (click)="open('body-dialog')"
+      >
+        Abrir diálogo
+      </button>
     </demo-example>
 
-    <demo-example
-      name="modes-custom"
-      heading="Modos globais, por classe e locais"
-      [code]="modesCode"
-    >
-      <div class="demo-actions">
-        @for (key of modeKeys; track key) {
-          <button type="button" class="demo-button" [attr.data-open]="key" (click)="open(key)">
-            Abrir em {{ key }}
-          </button>
-        }
-      </div>
-      @for (key of modeKeys; track key) {
+    @for (example of engineExamples; track example.key) {
+      <demo-example
+        [name]="example.key"
+        [heading]="example.title"
+        [code]="example.code"
+        [resettable]="true"
+        (restart)="clear(example.key)"
+      >
+        <button
+          type="button"
+          class="demo-button primary"
+          [attr.data-open]="example.key"
+          (click)="open(example.key)"
+        >
+          Abrir Painel animado
+        </button>
         <div class="modes-row">
-          @if (key === 'modo-esquerda') {
-            <div
-              [attr.data-host]="key"
-              [splitContainer]="key"
-              [splitContainerOptions]="modes[key]"
-            ></div>
-          }
-          <div class="modes-content">{{ key }}</div>
-          @if (key !== 'modo-esquerda') {
-            <div
-              [attr.data-host]="key"
-              [splitContainer]="key"
-              [splitContainerOptions]="modes[key]"
-            ></div>
-          }
+          <div class="modes-content">Feche o Painel para experimentar a saída.</div>
+          <div
+            [attr.data-host]="example.key"
+            [splitContainer]="example.key"
+            [splitContainerOptions]="example.options"
+          ></div>
         </div>
-      }
-      <h2>containerTransitions</h2>
+      </demo-example>
+    }
+    @for (example of modeExamples; track example.key) {
+      <demo-example
+        [name]="example.key"
+        [heading]="example.title"
+        [code]="example.code"
+        [resettable]="true"
+        (restart)="clear(example.key)"
+      >
+        <button
+          type="button"
+          class="demo-button primary"
+          [attr.data-open]="example.key"
+          (click)="open(example.key)"
+        >
+          Abrir Painel
+        </button>
+        <div class="modes-row" [class.modes-reversed]="example.key === 'modo-esquerda'">
+          <div class="modes-content">Conteúdo da página</div>
+          <div
+            [attr.data-host]="example.key"
+            [splitContainer]="example.key"
+            [splitContainerOptions]="example.options"
+          ></div>
+        </div>
+      </demo-example>
+    }
+    <demo-example
+      name="transicoes"
+      heading="Eventos de transição e clique fora"
+      [code]="transitionCode()"
+      preset="atencao-customizada"
+      [resettable]="true"
+      (restart)="resetTransitions()"
+    >
+      <p>Abra, clique fora para chamar a atenção e feche o diálogo para ver a sequência.</p>
+      <button type="button" class="demo-button primary" (click)="open('animacao-atencao')">
+        Abrir diálogo animado
+      </button>
+      <label class="demo-field">
+        Motor do mesmo descriptor
+        <select [value]="attentionEngine()" (change)="selectAttentionEngine($event)">
+          <option value="css">CSS</option>
+          <option value="keyframes">Keyframes</option>
+        </select>
+      </label>
+      <div splitContainer="animacao-atencao" [splitContainerOptions]="attentionOptions()"></div>
       <pre class="demo-log" data-log="transitions">{{ log().join('\\n') }}</pre>
     </demo-example>
   `,
@@ -357,6 +452,9 @@ const dialogParent: SplitContainerOptions = {
       border: 1px dashed var(--demo-border);
       border-radius: 6px;
       overflow: hidden;
+    }
+    .modes-reversed {
+      flex-direction: row-reverse;
     }
     .modes-dialog-area {
       min-height: 300px;
@@ -373,6 +471,7 @@ export default class ModesPage implements OnDestroy {
   private readonly manager = inject(SplitWindowManager);
   private readonly registry = inject(SplitContainerRegistry);
   private bodyChanged = false;
+  private readonly bodyContents = new Set<SplitWindowRef>();
   readonly inlineStack: SplitContainerOptions = {
     name: 'Resultados',
     stack: { enabled: true, max: 2 },
@@ -388,13 +487,11 @@ export default class ModesPage implements OnDestroy {
   closeWhenEmpty: true,
 });
 
-manager.open(NoteTabComponent, { containerKey: 'pilha-inline', openMode: 'auto' });
-manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
-  readonly layoutsCode = LAYOUTS_CODE;
+manager.open(NoteTabComponent, { containerKey: 'pilha-inline', openMode: 'auto' });`;
+  readonly stackDialogCode = `registry.useBodyContainers();
+manager.open(NoteTabComponent, { containerKey: 'body-dialog' }); // Cada chamada abre um diálogo.`;
+  readonly bodyPushCode = BODY_PUSH_CODE;
   readonly bottomSheetCode = BOTTOM_SHEET_CODE;
-  readonly enginesCode = ENGINES_CODE;
-  readonly modesCode = MODES_CODE;
-  readonly dialogCode = DIALOG_CODE;
   readonly dialogViewport: SplitContainerOptions = { mode: 'dialogo-demo' };
   readonly dialogParent: SplitContainerOptions = {
     mode: 'dialogo-demo',
@@ -407,6 +504,40 @@ manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
       margin: { right: 16, bottom: '1rem' },
     },
   };
+  readonly dialogViewportCode =
+    DIALOG_CODE + '\n\n' + this.layoutCode('dialog-viewport', this.dialogViewport);
+  readonly dialogParentCode =
+    DIALOG_CODE + '\n\n' + this.layoutCode('dialog-parent', this.dialogParent);
+  readonly inline: SplitContainerOptions = { mode: 'inline', tabs: { max: 2 } };
+  readonly inlineCode = this.layoutCode('modo-inline', this.inline);
+  readonly attentionEngine = signal<'css' | 'keyframes'>('css');
+  readonly attentionOptions = computed<SplitContainerOptions>(() => ({
+    mode: 'dialog',
+    animation: {
+      engine: this.attentionEngine(),
+      show: 'scale',
+      hide: 'fade',
+      attention: { preset: 'slide-com-giro', origin: 'left', duration: 420 },
+    },
+  }));
+  readonly transitionCode = computed(
+    () =>
+      ATTENTION_SETUP +
+      '\n\n' +
+      this.layoutCode('animacao-atencao', this.attentionOptions()) +
+      `
+
+manager.containerTransitions.subscribe(({ containerKey, key, phase, state, panelKey }) =>
+  console.log(containerKey ?? key, phase, state, panelKey),
+);
+manager.backdropClick.subscribe(({ key }) => console.log(key));`,
+  );
+
+  selectAttentionEngine(event: Event): void {
+    this.attentionEngine.set(
+      (event.target as HTMLSelectElement).value === 'keyframes' ? 'keyframes' : 'css',
+    );
+  }
   readonly log = signal<string[]>([]);
 
   readonly push: SplitContainerOptions = {
@@ -425,6 +556,9 @@ manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
     animation: true,
     label: 'Overlay',
   };
+
+  readonly pushCode = this.layoutCode('modo-push', this.push);
+  readonly overlayCode = this.layoutCode('modo-overlay', this.overlay);
 
   readonly engineKeys = [
     'preset-css',
@@ -477,9 +611,67 @@ manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
     },
   };
 
+  readonly engineExamples = this.engineKeys.map((key, index) => {
+    const options = this.engines[key]!;
+    const titles = [
+      'Preset no motor CSS',
+      'Preset no motor Keyframes',
+      'Escolher motor por nome',
+      'Motor por classe',
+      'Motor por função',
+    ];
+    const engine = key === 'motor-classe' ? new Code('SlowCssEngine') : new Code('clipEngine');
+    const codeOptions =
+      key === 'motor-classe' || key === 'motor-funcao'
+        ? { ...options, animation: { engine } }
+        : options;
+    return {
+      key,
+      title: titles[index]!,
+      options,
+      code: ENGINE_SETUP[key] + '\n\n' + this.layoutCode(key, codeOptions),
+    };
+  });
+
+  readonly modeExamples = this.modeKeys.map((key, index) => {
+    const options = this.modes[key]!;
+    const titles = ['Modo global', 'Modo por classe com injeção', 'Estender um modo no Container'];
+    return {
+      key,
+      title: titles[index]!,
+      options,
+      code:
+        MODE_SETUP[key] +
+        '\n\n' +
+        this.layoutCode(
+          key,
+          key === 'modo-classe' ? { ...options, mode: new Code('CompactPushMode') } : options,
+        ),
+    };
+  });
+
+  private layoutCode(key: string, options: unknown): string {
+    return `<div splitContainer="${key}" [splitContainerOptions]="options"></div>
+
+// Opções e abertura no componente Angular
+readonly options = ${literal(options)};
+manager.open(NoteTabComponent, { containerKey: '${key}' });`;
+  }
+
+  clear(key: string): void {
+    void this.manager.dismissAll({ containerKey: key, force: true });
+  }
+
+  resetTransitions(): void {
+    this.clear('animacao-atencao');
+    this.log.set([]);
+  }
+
   private readonly subscription = this.manager.containerTransitions.subscribe((e) => {
     if (e.state === 'running' && e.progress === undefined) return;
-    this.appendLog(`${e.key}: ${e.phase} ${e.state}`);
+    const container = e.containerKey ?? e.key;
+    const panel = e.panelKey && e.panelKey !== container ? ` (${e.panelKey})` : '';
+    this.appendLog(`${container}: ${e.phase} ${e.state}${panel}`);
   });
 
   constructor() {
@@ -496,7 +688,8 @@ manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
 
   open(key: string): void {
     const count = this.manager.getTabs(key).length + 1;
-    this.manager.open(NoteTabComponent, { containerKey: key, title: `Aba ${count}` });
+    const ref = this.manager.open(NoteTabComponent, { containerKey: key, title: `Aba ${count}` });
+    if (key.startsWith('body-')) this.trackBody(ref);
   }
 
   openPair(key: string): void {
@@ -511,7 +704,9 @@ manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
       default: 'right',
     });
     this.bodyChanged = true;
-    this.manager.open(NoteTabComponent, { containerKey: 'body-right', title: 'Body push' });
+    this.trackBody(
+      this.manager.open(NoteTabComponent, { containerKey: 'body-right', title: 'Body push' }),
+    );
   }
 
   openBottomSheet(): void {
@@ -523,11 +718,23 @@ manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
       default: 'right',
     });
     this.bodyChanged = true;
-    this.manager.open(NoteTabComponent, { containerKey: 'body-bottom', title: 'Painel inferior' });
+    this.trackBody(
+      this.manager.open(NoteTabComponent, {
+        containerKey: 'body-bottom',
+        title: 'Painel inferior',
+      }),
+    );
+  }
+
+  private trackBody(ref: SplitWindowRef): void {
+    if (ref.rejected) return;
+    this.bodyContents.add(ref);
+    ref.destroyed.subscribe(() => this.bodyContents.delete(ref));
   }
 
   ngOnDestroy(): void {
     this.subscription.unsubscribe();
+    for (const ref of this.bodyContents) void ref.destroy();
     // Back to the app configuration.
     if (this.bodyChanged) this.registry.useBodyContainers();
   }

@@ -19,14 +19,17 @@ import {
   type SplitRejectStrategy,
 } from '@split-window/angular';
 import type { Subscription } from 'rxjs';
+import { demoErrorText } from '../shared/demo-error';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
+import { PanelExampleComponent, type PanelExample } from '../shared/panel-example.component';
+import { Code } from '../shared/example-code';
 
 type OnFullChoice = SplitOverflowStrategy | 'custom';
 type OnRejectChoice = SplitRejectStrategy | 'custom';
 
 @Component({
-  imports: [DemoExampleComponent, SplitContainerDirective, FormsModule],
+  imports: [DemoExampleComponent, SplitContainerDirective, FormsModule, PanelExampleComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1>Limite de abas</h1>
@@ -35,7 +38,7 @@ type OnRejectChoice = SplitRejectStrategy | 'custom';
       <code>onReject</code> decide o destino de uma aba rejeitada. As estratégias pré-definidas
       nunca substituem a aba ativa nem abas com <code>canClose</code>.
     </p>
-    <demo-example name="limits" heading="maxTabs, onFull e onReject" [code]="code()">
+    <demo-example name="limits" heading="Tentar abrir com a barra cheia" [code]="code()">
       <div class="demo-actions">
         <label class="demo-field"
           >maxTabs
@@ -91,6 +94,7 @@ type OnRejectChoice = SplitRejectStrategy | 'custom';
       <h2>tabRejected</h2>
       <pre class="demo-log" data-log="rejected">{{ log().join('\\n') }}</pre>
     </demo-example>
+    <demo-panel-example [example]="limitByTitle" />
   `,
   styles: `
     .error {
@@ -118,6 +122,30 @@ export default class LimitsPage implements AfterViewInit, OnDestroy {
   readonly error = signal('');
   readonly log = signal<string[]>([]);
   title = 'Relatório';
+  readonly limitByTitle: PanelExample = {
+    id: 'limite-por-titulo',
+    title: 'Limite calculado pelo título',
+    description:
+      'Abra três Relatórios. O terceiro é recusado, mas outro título continua disponível.',
+    options: {
+      tabs: {
+        max: (ctx) => ctx.tabs.filter((ref) => ref.title === ctx.incoming.title).length >= 2,
+        onReject: 'cancel',
+      },
+    },
+    codeOptions: {
+      tabs: {
+        max: new Code(
+          '(ctx) => ctx.tabs.filter((ref) => ref.title === ctx.incoming.title).length >= 2',
+        ),
+        onReject: 'cancel',
+      },
+    },
+    actions: [
+      { label: 'Abrir Relatório', options: { title: 'Relatório' } },
+      { label: 'Abrir Resumo', options: { title: 'Resumo' } },
+    ],
+  };
 
   readonly code = computed(() => {
     const onFull =
@@ -136,12 +164,7 @@ export default class LimitsPage implements AfterViewInit, OnDestroy {
   onReject: ${onReject},
 });
 
-manager.tabRejected.subscribe((e) => console.log(e.resolution, e.redirectTo));
-
-// maxTabs as a function: true = full for the arriving tab
-registry.registerContainer('relatorios', host, {
-  maxTabs: (ctx) => ctx.tabs.filter((t) => t.title === ctx.incoming.title).length >= 2,
-});`;
+manager.tabRejected.subscribe((e) => console.log(e.resolution, e.redirectTo));`;
   });
 
   ngAfterViewInit(): void {
@@ -192,7 +215,7 @@ registry.registerContainer('relatorios', host, {
       if (ref.rejected)
         this.error.set('Aba cancelada (onReject: cancel); result rejeitado com container-full.');
     } catch (e) {
-      this.error.set(`${(e as Error).name}: ${(e as Error).message}`);
+      this.error.set(demoErrorText(e));
     }
   }
 }

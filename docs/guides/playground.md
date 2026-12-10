@@ -5,6 +5,10 @@ O playground monta, numa tela só, qualquer combinação de containers e de opç
 - três da página: `esquerdo`, `direito` e `inferior`, em hosts ao lado e abaixo de um "conteúdo da página", para experimentar `push`, `overlay` e `dialog`;
 - os cinco do body: `body-left`, `body-right`, `body-top`, `body-bottom` e `body-dialog`.
 
+Escolha um **Cenário inicial** para carregar uma configuração, como diálogo com blur, push lateral, pilha ou Painel inferior com gestos. Os links **Editar no Playground** do catálogo preenchem esse seletor. Use **Configuração livre** para começar do padrão.
+
+A barra de ações fica acima da área de demonstração. Abra **Código** junto da demonstração para inspecionar ou copiar a configuração. O editor agrupa os ajustes por Container, posição, Painéis e abas, animação, backdrop e abertura.
+
 Cada container pode ser ativado ou desativado, escolhido como padrão e editado individualmente. As mudanças valem na hora:
 
 - os containers do body são reconfigurados com `useBodyContainers()`, e as abas abertas neles continuam;
@@ -113,7 +117,7 @@ Para testar atenção, habilite **animation** e **animation.attention**, selecio
 
 Em **backdrop**, selecione **Configurar** para ajustar a cor, a opacidade e o raio do desfoque. A cor aceita uma variável CSS, como `var(--split-tab-active-indicator)`. Digite `0` em **Opacidade da cor** e ative o desfoque para ver o fundo sem escurecimento.
 
-Para testar `scrollLock: 'parent'` em um Container da página, selecione **Ancestral rolável** e abra o Painel. A área de demonstração abaixo do editor fica com a rolagem bloqueada enquanto o Painel estiver aberto.
+Para testar `scrollLock: 'parent'` em um Container da página, selecione **Ancestral rolável** e abra o Painel. A área de demonstração fica com a rolagem bloqueada enquanto o Painel estiver aberto.
 
 ## Configuração de painéis
 
