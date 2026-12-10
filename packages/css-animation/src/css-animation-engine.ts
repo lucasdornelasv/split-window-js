@@ -152,6 +152,17 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     const classes = this.classesFor(ctx);
     const elements = this.stateElements(ctx);
     const flips = this.flipTargets(ctx);
+    if (ctx.gesture && ctx.phase === 'hide' && ctx.options.preset !== 'none') {
+      const slide = ctx.options.preset === 'slide';
+      const position = ({ x, y }: { x: number; y: number }) =>
+        slide ? `translate(${x}px, ${y}px)` : `${x}px ${y}px`;
+      flips.push({
+        element: shell,
+        property: slide ? 'transform' : 'translate',
+        from: position(ctx.gesture.from),
+        to: position(ctx.gesture.to),
+      });
+    }
     this.prepare(ctx, stash);
     if (ctx.phase === 'attention') {
       stash.addClass(shell, 'split-attention');
@@ -180,10 +191,20 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
         el.classList.add(classes.hiding);
       }
     }
-    for (const f of flips) {
-      f.element.style.setProperty('transition', transition(f.property));
-      f.element.style.setProperty(f.property, f.to);
+    const animatedProperties = new Map<HTMLElement, string[]>();
+    for (const { element, property } of flips) {
+      const properties = animatedProperties.get(element) ?? [];
+      properties.push(property);
+      animatedProperties.set(element, properties);
     }
+    for (const [element, properties] of animatedProperties) {
+      if (element === shell && ctx.gesture) {
+        if (ctx.options.preset === 'fade') properties.push('opacity');
+        if (ctx.options.preset === 'scale') properties.push('transform', 'opacity');
+      }
+      element.style.setProperty('transition', properties.map(transition).join(', '));
+    }
+    for (const f of flips) f.element.style.setProperty(f.property, f.to);
 
     const wait = this.waitFor([...elements, ...flips.map((f) => f.element)], ctx);
     if (!wait) return this.finish(ctx);

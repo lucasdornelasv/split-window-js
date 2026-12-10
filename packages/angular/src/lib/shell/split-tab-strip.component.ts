@@ -52,6 +52,7 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
             class="split-tab"
             cdkDrag
             [cdkDragData]="tab.ref"
+            [cdkDragDisabled]="!controller.canDragContent(tab.ref)"
             cdkDragPreviewClass="split-drag-preview"
             (cdkDragStarted)="onDragStarted(tab.ref)"
             [attr.data-tab-id]="tab.id"
@@ -104,61 +105,80 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
         (cdkDropListDropped)="onDrop($event)"
       >
         @if (activeTab(); as tab) {
-          <div
-            cdkDrag
-            [cdkDragData]="tab.ref"
-            cdkDragPreviewClass="split-drag-preview"
-            (cdkDragStarted)="onDragStarted(tab.ref)"
-          >
-            <button
-              type="button"
-              cdkDragHandle
-              class="split-icon-button"
-              aria-label="Mover conteúdo"
-              title="Mover conteúdo"
+          @if (controller.canDragContent(tab.ref)) {
+            <div
+              cdkDrag
+              [cdkDragData]="tab.ref"
+              [cdkDragDisabled]="!controller.canDragContent(tab.ref)"
+              cdkDragPreviewClass="split-drag-preview"
+              (cdkDragStarted)="onDragStarted(tab.ref)"
             >
-              ⋮⋮
-            </button>
-          </div>
+              <button
+                type="button"
+                cdkDragHandle
+                class="split-icon-button"
+                aria-label="Mover conteúdo"
+                title="Mover conteúdo"
+              >
+                ⋮⋮
+              </button>
+            </div>
+          }
         }
       </div>
     }
     <div class="split-actions">
-      <button
-        type="button"
-        class="split-icon-button split-panel-menu-button"
-        aria-label="Opções do painel"
-        aria-haspopup="menu"
-        [attr.aria-expanded]="menuOpen()"
-        (click)="toggleMenu($event, panelMenu)"
-      >
-        ⋯
-      </button>
-      <div
-        #panelMenu
-        popover="auto"
-        tabindex="-1"
-        class="split-panel-menu"
-        cdkMenu
-        aria-label="Mover painel para"
-        (toggle)="menuOpen.set(panelMenu.matches(':popover-open'))"
-        (keydown.escape)="closeMenu($event, panelMenu)"
-      >
-        <div class="split-panel-menu-title">Mover painel para</div>
-        @for (destination of destinations(); track destination.key) {
-          <button
-            type="button"
-            cdkMenuItem
-            [cdkMenuItemDisabled]="!destination.allowed"
-            [attr.data-move-panel-to]="destination.key"
-            (cdkMenuItemTriggered)="transferPanel(panelMenu, destination.key)"
-          >
-            {{ destination.name }}
-          </button>
-        } @empty {
-          <div class="split-panel-menu-title">Nenhum outro container disponível</div>
-        }
-      </div>
+      @if (gestureAxis() && !expanded()) {
+        <button
+          type="button"
+          class="split-icon-button split-gesture-handle"
+          [attr.data-gesture-axis]="gestureAxis()?.axis"
+          aria-label="Arrastar ou usar as setas para ajustar o painel"
+          (pointerdown)="engine.startPanelGesture(view().key, $event)"
+          (pointermove)="engine.updatePanelGesture($event)"
+          (pointerup)="engine.finishPanelGesture($event)"
+          (pointercancel)="engine.cancelPanelPointer($event)"
+          (lostpointercapture)="engine.cancelPanelPointer($event)"
+          (keydown)="engine.handlePanelGestureKey(view().key, $event)"
+        >
+          <span aria-hidden="true"></span>
+        </button>
+      }
+      @if (modes().length) {
+        <button
+          type="button"
+          class="split-icon-button split-panel-menu-button"
+          aria-label="Opções do painel"
+          aria-haspopup="menu"
+          [attr.aria-expanded]="menuOpen()"
+          (click)="toggleMenu($event, panelMenu)"
+        >
+          ⋯
+        </button>
+        <div
+          #panelMenu
+          popover="auto"
+          tabindex="-1"
+          class="split-panel-menu"
+          cdkMenu
+          aria-label="Modo do Painel"
+          (toggle)="menuOpen.set(panelMenu.matches(':popover-open'))"
+          (keydown.escape)="closeMenu($event, panelMenu)"
+        >
+          <div class="split-panel-menu-title">Modo do Painel</div>
+          @for (mode of modes(); track mode.key) {
+            <button
+              type="button"
+              cdkMenuItem
+              [attr.data-panel-mode]="mode.key ?? 'default'"
+              [cdkMenuItemDisabled]="mode.selected"
+              (cdkMenuItemTriggered)="selectMode(panelMenu, mode.key)"
+            >
+              {{ mode.name }}
+            </button>
+          }
+        </div>
+      }
       @if (view().canExpand) {
         <button
           type="button"
@@ -186,8 +206,8 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
   `,
 })
 export class SplitTabStripComponent {
-  private readonly controller = inject(SplitWindowController);
-  private readonly engine = inject(AngularSplitEngine);
+  protected readonly controller = inject(SplitWindowController);
+  protected readonly engine = inject(AngularSplitEngine);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   readonly labels = inject(SPLIT_WINDOW_CONFIG).labels;
@@ -197,10 +217,14 @@ export class SplitTabStripComponent {
 
   readonly listId = computed(() => stripListId(this.view().key));
   readonly listData = computed<SplitDropListData>(() => ({ key: this.view().key, kind: 'strip' }));
+  readonly gestureAxis = computed(() => this.engine.panelGestureAxis(this.view().key));
   readonly expanded = computed(() => this.view().container.expanded);
   readonly activeTab = computed(() => this.view().tabs.find((tab) => tab.active));
   readonly menuOpen = signal(false);
-  readonly destinations = signal<ReturnType<SplitWindowController['getPanelDestinations']>>([]);
+  readonly modes = computed(() => {
+    const key = this.view().container.panelKey;
+    return key ? this.controller.getPanelModes(key) : [];
+  });
   private menuTrigger?: HTMLElement;
   readonly hasClosableTabs = computed(() => this.view().tabs.some((t) => t.closable));
 
@@ -215,7 +239,6 @@ export class SplitTabStripComponent {
     const key = this.view().container.panelKey;
     if (!key) return;
     this.menuTrigger = event.currentTarget as HTMLElement;
-    this.destinations.set(this.controller.getPanelDestinations(key));
     const rect = this.menuTrigger.getBoundingClientRect();
     menu.showPopover();
     const bounds = menu.getBoundingClientRect();
@@ -242,10 +265,10 @@ export class SplitTabStripComponent {
     this.menuTrigger?.focus();
   }
 
-  transferPanel(menu: HTMLElement, containerKey: string): void {
+  selectMode(menu: HTMLElement, modeKey: string | null): void {
     const key = this.view().container.panelKey;
     if (menu.matches(':popover-open')) menu.hidePopover();
-    if (key) this.controller.movePanel(key, containerKey);
+    if (key) this.controller.setPanelMode(key, modeKey);
     this.menuTrigger?.focus({ preventScroll: true });
   }
 

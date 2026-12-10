@@ -1,16 +1,29 @@
-import { Observable, Subject, Subscription, asapScheduler, observeOn } from 'rxjs';
+import {
+  EMPTY,
+  Observable,
+  ReplaySubject,
+  Subject,
+  Subscription,
+  asapScheduler,
+  catchError,
+  observeOn,
+} from 'rxjs';
 import type {
   SplitCloseGuard,
   SplitCloseTrigger,
-  SplitMoveGuard,
+  SplitCanMove,
+  SplitContentAttachment,
+  SplitReopenOptions,
   SplitWindowOptions,
 } from '../model/types.js';
 import { formatTabLabel } from '../numbering/tab-group-resolver.js';
-import { validateContainerKey } from '../model/validation.js';
+import { validateCanMove, validateContainerKey } from '../model/validation.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
 
 /** @internal Operations the ref delegates to its controller. */
 export interface SplitRefHost {
+  _openRef(ref: SplitWindowRef, options?: SplitReopenOptions): boolean;
+  _destroyRef(ref: SplitWindowRef): Promise<void>;
   _requestClose(
     ref: SplitWindowRef,
     kind: 'close' | 'dismiss',
@@ -33,10 +46,11 @@ export interface SplitRefState {
   ordinal: number;
   closable: boolean;
   canClose: SplitCloseGuard | null;
-  canMove: SplitMoveGuard | null;
+  canMove: SplitCanMove | null;
+  persist: boolean;
   containerKey: string | null;
   panelKey: string | null;
-  status: 'open' | 'closed' | 'rejected';
+  status: 'created' | 'open' | 'closing' | 'closed' | 'rejected' | 'destroyed';
   createdSeq: number;
   activatedSeq: number;
   closing: Promise<boolean> | null;
@@ -49,14 +63,24 @@ let nextId = 0;
 export class SplitWindowRef<T = unknown> {
   /** Unique, stable while the tab exists. */
   readonly id: string;
-  /** Resolves on `close` and rejects on `dismiss`. */
-  readonly result: Promise<any>;
+  private outcome = new ReplaySubject<any>(1);
+  private cycleEnd = new Subject<void>();
+
+  /** Emits the result of this opening, or errors on dismissal. */
+  get result(): Observable<any> {
+    return this.outcome.asObservable();
+  }
 
   /** @internal */
   readonly _state: SplitRefState;
   private _instance: T | undefined;
-  private resolveResult!: (value: any) => void;
-  private rejectResult!: (reason: any) => void;
+  private readonly attachedSubject = new Subject<SplitContentAttachment>();
+  private readonly detachedSubject = new Subject<SplitContentAttachment>();
+  private readonly destroyedSubject = new Subject<void>();
+
+  readonly attached = this.attachedSubject.asObservable();
+  readonly detached = this.detachedSubject.asObservable();
+  readonly destroyed = this.destroyedSubject.asObservable();
 
   private readonly closedSubject = new Subject<any>();
   private readonly dismissedSubject = new Subject<any>();
@@ -104,20 +128,25 @@ export class SplitWindowRef<T = unknown> {
       closable: options.closable,
       canClose: options.canClose ?? null,
       canMove: options.canMove ?? null,
+      persist: options.persist ?? false,
       containerKey: null,
       panelKey: null,
-      status: 'open',
+      status: 'created',
       createdSeq,
       activatedSeq: 0,
       closing: null,
       handle: undefined,
     };
-    this.result = new Promise((resolve, reject) => {
-      this.resolveResult = resolve;
-      this.rejectResult = reject;
-    });
-    // As in ng-bootstrap: no "Uncaught (in promise)" for callers that ignore `result`.
-    this.result.then(undefined, () => {});
+  }
+
+  /** Opens the prepared Content or reopens a detached persistent Content. */
+  open(options?: SplitReopenOptions): boolean {
+    return this.host._openRef(this, options);
+  }
+
+  /** Releases the instance and ends the lifetime of this ref. */
+  destroy(): Promise<void> {
+    return this.host._destroyRef(this);
   }
 
   /** Instance created by the engine (the component in Angular; `undefined` for templates). */
@@ -174,12 +203,12 @@ export class SplitWindowRef<T = unknown> {
     return this.isOpen && this.host._isActive(this);
   }
 
-  /** Closes the tab and resolves `result`. Resolves with `true` if the tab closed. */
+  /** Closes the tab and emits on `result`. Resolves with `true` if the tab closed. */
   close(result?: any, options?: { force?: boolean }): Promise<boolean> {
     return this.host._requestClose(this, 'close', result, 'close', !!options?.force);
   }
 
-  /** Closes the tab and rejects `result`. Resolves with `true` if the tab closed. */
+  /** Closes the tab and errors on `result`. Resolves with `true` if the tab closed. */
   dismiss(reason?: any, options?: { force?: boolean }): Promise<boolean> {
     return this.host._requestClose(this, 'dismiss', reason, 'dismiss', !!options?.force);
   }
@@ -202,27 +231,34 @@ export class SplitWindowRef<T = unknown> {
   /** Changes the title. The tab moves to the new group + title pair and gets a new number. */
   setTitle(title: string): void {
     if (typeof title !== 'string') throw new SplitInvalidOptionError('title', title, 'texto');
-    if (this.isOpen && title !== this._state.title) this.host._setTitle(this, title);
+    if (this._state.status === 'destroyed' || title === this._state.title) return;
+    if (this.isOpen) this.host._setTitle(this, title);
+    else {
+      this._state.title = title;
+      this._emitTitleChanged();
+    }
   }
 
   setClosable(closable: boolean): void {
-    if (!this.isOpen || this._state.closable === !!closable) return;
+    if (this._state.status === 'destroyed' || this._state.closable === !!closable) return;
     this._state.closable = !!closable;
-    this.host._changed(this);
+    if (this.isOpen) this.host._changed(this);
   }
 
   setCanClose(guard: SplitCloseGuard | null): void {
-    if (!this.isOpen) return;
+    if (this._state.status === 'destroyed') return;
     if (guard !== null && typeof guard !== 'function') {
       throw new SplitInvalidOptionError('canClose', guard, 'função ou null');
     }
     this._state.canClose = guard;
-    this.host._changed(this);
+    if (this.isOpen) this.host._changed(this);
   }
 
-  setCanMove(guard: SplitMoveGuard | null): void {
-    if (!this.isOpen) return;
+  setCanMove(guard: SplitCanMove | null): void {
+    if (this._state.status === 'destroyed') return;
+    validateCanMove(guard);
     this._state.canMove = guard;
+    if (this.isOpen) this.host._changed(this);
   }
 
   /**
@@ -231,7 +267,8 @@ export class SplitWindowRef<T = unknown> {
    * Does nothing for closed tabs, templates or a `null`/`undefined` argument.
    */
   setInputData(data: Readonly<Record<string, unknown>> | null | undefined): void {
-    if (data == null || !this.isOpen) return;
+    if (data == null || this._state.handle === undefined || this._state.status === 'destroyed')
+      return;
     if (typeof data !== 'object' || Array.isArray(data)) {
       throw new SplitInvalidOptionError('inputs', data, 'objeto');
     }
@@ -252,54 +289,36 @@ export class SplitWindowRef<T = unknown> {
     if (typeof subscription?.add !== 'function' || typeof subscription.remove !== 'function') {
       throw new SplitInvalidOptionError('subscription', subscription, 'Subscription do RxJS');
     }
-    const end = () => subscription.unsubscribe();
-    const watchers = new Subscription();
-    watchers.add(this.dismissed.subscribe(end));
-    // `hidden` completes right after it emits, and at once for a tab that already finished.
-    watchers.add(this.hidden.subscribe({ complete: end }));
+    const cycle = this.cycleEnd;
+    const watchers = cycle.subscribe({ complete: () => subscription.unsubscribe() });
     const dismissTab = () => {
-      if (this.isOpen) void this.dismiss();
+      if (this.cycleEnd === cycle && this.isOpen) void this.dismiss();
     };
     subscription.add(watchers);
     subscription.add(dismissTab);
-    const link = new Subscription(() => {
+    return new Subscription(() => {
       subscription.remove(watchers);
       subscription.remove(dismissTab);
       watchers.unsubscribe();
     });
-    subscription.add(link);
-    return link;
   }
 
-  /**
-   * The tab as a request: emits the `close` result and completes; completes without a value
-   * on `dismiss` (or when the open was rejected). Unsubscribing before that dismisses the tab
-   * (see `attachTo`). Values arrive on the `asapScheduler`.
-   */
+  /** Observes one opening. Dismissal completes the request without a value. */
   asRequest<R = any>(): Observable<R> {
+    const outcome = this.outcome;
+    const cycle = this.cycleEnd;
     return new Observable<R>((subscriber) => {
-      if (!this.isOpen) {
-        // Closed or rejected already: answer from the result.
-        this.result.then(
-          (value: R) => {
-            subscriber.next(value);
-            subscriber.complete();
-          },
-          () => subscriber.complete(),
-        );
-        return;
-      }
-      // Subscribed before `attachTo`, so these run first when the tab closes. They cannot run
-      // before `link` exists: the subjects do not replay.
-      const settle = (emit: boolean, value?: R) => {
-        link.unsubscribe(); // the request ends with the tab: no dismiss on teardown
-        if (emit) subscriber.next(value as R);
-        subscriber.complete();
+      const source = outcome
+        .pipe(
+          catchError(() => EMPTY),
+          observeOn(asapScheduler),
+        )
+        .subscribe(subscriber);
+      return () => {
+        source.unsubscribe();
+        if (this.cycleEnd === cycle && this.isOpen) void this.dismiss();
       };
-      subscriber.add(this.closed.subscribe((value: R) => settle(true, value)));
-      subscriber.add(this.dismissed.subscribe(() => settle(false)));
-      const link = this.attachTo(subscriber);
-    }).pipe(observeOn(asapScheduler));
+    });
   }
 
   /** @internal */
@@ -339,23 +358,59 @@ export class SplitWindowRef<T = unknown> {
     this.closePreventedSubject.next({ trigger, reason });
   }
 
-  /** @internal Marks the ref as closed and settles `result`. */
-  _settle(kind: 'close' | 'dismiss', value: any): void {
-    this._state.status = 'closed';
+  /** @internal */
+  _beginOpen(): void {
+    if (this._state.status !== 'created') {
+      this.outcome = new ReplaySubject<any>(1);
+      this.cycleEnd = new Subject<void>();
+    }
+    this._state.status = 'open';
+  }
+
+  /** @internal */
+  _emitAttachment(kind: 'attached' | 'detached', attachment: SplitContentAttachment): void {
+    (kind === 'attached' ? this.attachedSubject : this.detachedSubject).next(attachment);
+  }
+
+  /** @internal Settles the current result before the exit transition. */
+  _settle(kind: 'close' | 'dismiss' | 'destroy', value: any): void {
+    this._state.status = 'closing';
     this._state.containerKey = null;
     this._state.panelKey = null;
     if (kind === 'close') {
       this.closedSubject.next(value);
-      this.resolveResult(value);
-    } else {
+      this.outcome.next(value);
+      this.outcome.complete();
+    } else if (kind === 'dismiss') {
       this.dismissedSubject.next(value);
-      this.rejectResult(value);
+      this.outcome.error(value);
+      this.cycleEnd.complete();
+    } else {
+      this.outcome.complete();
     }
   }
 
-  /** @internal Emits `hidden` and completes every observable. */
-  _finish(): void {
+  /** @internal Finishes the visibility cycle after removing the Content from the Panel. */
+  _finish(retain: boolean): void {
+    const cycle = this.cycleEnd;
+    if (retain) this._state.status = 'closed';
     this.hiddenSubject.next();
+    cycle.complete();
+    if (!retain) this._destroy();
+  }
+
+  /** @internal */
+  _destroy(): void {
+    if (this._state.status === 'destroyed') return;
+    this._instance = undefined;
+    this._state.status = 'destroyed';
+    this.outcome.complete();
+    this.cycleEnd.complete();
+    this.destroyedSubject.next();
+    this.completeEvents();
+  }
+
+  private completeEvents(): void {
     for (const subject of [
       this.closedSubject,
       this.dismissedSubject,
@@ -368,15 +423,18 @@ export class SplitWindowRef<T = unknown> {
       this.dragEndedSubject,
       this.reorderedSubject,
       this.containerChangedSubject,
-    ] as Subject<unknown>[]) {
+      this.attachedSubject,
+      this.detachedSubject,
+      this.destroyedSubject,
+    ])
       subject.complete();
-    }
   }
 
-  /** @internal The open was cancelled by `onReject: 'cancel'`. */
-  _markRejected(): void {
+  /** @internal */
+  _markRejected(retry: boolean): void {
     this._state.status = 'rejected';
-    this.rejectResult('container-full');
-    this._finish();
+    this.outcome.error('container-full');
+    this.cycleEnd.complete();
+    if (!retry) this.completeEvents();
   }
 }

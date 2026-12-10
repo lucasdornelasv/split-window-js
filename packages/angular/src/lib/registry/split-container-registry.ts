@@ -3,13 +3,14 @@ import {
   SPLIT_BODY_SIDES,
   SplitInvalidOptionError,
   mergeBackdrop,
+  mergeModeSettings,
   type SplitBackdropInput,
   type SplitBodySide,
   SplitContainerRegistry as CoreSplitContainerRegistry,
   validateContainerOptions,
 } from '@split-window/core';
 import { SplitModeResolver } from '../modes/mode-resolver';
-import { SPLIT_BODY_CONTAINERS, SPLIT_CONTAINER_DEFAULTS } from '../tokens';
+import { SPLIT_BODY_CONTAINERS, SPLIT_CONTAINER_DEFAULTS, SPLIT_WINDOW_MODES } from '../tokens';
 import type {
   SplitBodyContainerOptions,
   SplitBodyContainersConfig,
@@ -28,6 +29,10 @@ const BEHAVIOR_KEYS = [
   'name',
   'openPreference',
   'scrollLock',
+  'panel',
+  'canMovePanel',
+  'canMoveContent',
+  'gestures',
 ] as const;
 
 function pickBehavior(source: object | undefined, extra: readonly string[] = []) {
@@ -63,7 +68,10 @@ export class SplitContainerRegistry
   private readonly bodyDefaults: SplitContainerOptions;
 
   constructor() {
-    super();
+    super(inject(SplitModeResolver));
+    for (const modes of inject(SPLIT_WINDOW_MODES, { optional: true }) ?? []) {
+      for (const [key, mode] of Object.entries(modes)) this.registerMode(key, mode);
+    }
     const defaults = inject(SPLIT_CONTAINER_DEFAULTS);
     this.customDefaults = {
       ...pickBehavior(defaults),
@@ -130,7 +138,8 @@ export class SplitContainerRegistry
       ),
     };
     validateContainerOptions(configured, prefix, kind);
-    this.resolver.remember(configured, mode);
+    this.validatePanelDefaults(key, kind, side, configured);
+    this.resolver.remember(configured, mode, options);
     return configured;
   }
 
@@ -150,6 +159,8 @@ export class SplitContainerRegistry
     if (layers.some((layer) => layer?.stack)) {
       result.stack = Object.assign({}, ...layers.map((layer) => layer?.stack));
     }
+    const { panel } = mergeModeSettings(...layers.map((layer) => ({ panel: layer?.panel })));
+    if (panel !== undefined) result.panel = panel;
     return result;
   }
 

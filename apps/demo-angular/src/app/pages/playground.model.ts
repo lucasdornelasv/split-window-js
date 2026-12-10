@@ -8,6 +8,7 @@ import {
   type SplitBodySide,
   type SplitBodyPlacement,
   type SplitOpenMode,
+  type SplitCanMove,
   type SplitContainerOptions,
   type SplitContainerPosition,
   type SplitOverflowStrategy,
@@ -15,7 +16,7 @@ import {
   type SplitScrollLock,
   type SplitWindowOptions,
 } from '@split-window/angular';
-import { defaultAnimationPreset } from '@split-window/core';
+import { defaultAnimationPreset, type SplitLength } from '@split-window/core';
 import { DEMO_DIALOG_MODE } from '../shared/dialog-mode';
 
 /** Containers of the playground: three of the page, the four body sides and the body dialog. */
@@ -84,6 +85,14 @@ export interface ContainerConfig {
   enabled: boolean;
   label: string;
   name: string;
+  canMovePanel: boolean;
+  canMoveContent: boolean;
+  dialogChoice: boolean;
+  gesturesDismiss: boolean;
+  snapPoints: string;
+  presetWidth: string;
+  presetHeight: string;
+  useDefaultPreset: boolean;
   tabsEnabled?: boolean;
   showWhenMultiple?: boolean;
   stackEnabled?: boolean;
@@ -129,6 +138,11 @@ export interface OpenConfig {
   closable: boolean;
   confirmClose: boolean;
   lockToContainer: boolean;
+  movement: Extract<SplitCanMove, string | false> | '';
+  persist: boolean;
+  panelSize: '' | 'compacto' | 'custom';
+  panelWidth: string;
+  panelHeight: string;
 }
 
 export interface PlaygroundState {
@@ -189,6 +203,14 @@ function container(change: Partial<ContainerConfig> = {}): ContainerConfig {
     enabled: false,
     label: '',
     name: '',
+    canMovePanel: true,
+    canMoveContent: true,
+    dialogChoice: false,
+    gesturesDismiss: false,
+    snapPoints: '',
+    presetWidth: '',
+    presetHeight: '',
+    useDefaultPreset: false,
     stackMax: null,
     openPreference: '',
     maxTabs: null,
@@ -239,6 +261,11 @@ export function initialState(): PlaygroundState {
       closable: true,
       confirmClose: false,
       lockToContainer: false,
+      movement: '',
+      persist: false,
+      panelSize: '',
+      panelWidth: '',
+      panelHeight: '',
     },
   };
 }
@@ -338,6 +365,35 @@ export function containerOptions(
   const o: SplitContainerOptions & SplitBodyContainerOptions = {};
   if (c.label) o.label = c.label;
   if (c.name) o.name = c.name;
+  if (!c.canMovePanel) o.canMovePanel = false;
+  if (!c.canMoveContent) o.canMoveContent = false;
+  if (c.dialogChoice) {
+    o.allowedModes = [
+      {
+        key: 'dialog-central',
+        name: 'Diálogo central',
+        mode: { extends: 'dialog' },
+      },
+    ];
+  }
+  const points = c.snapPoints
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (c.gesturesDismiss || points.length) {
+    o.gestures = {
+      dismiss: c.gesturesDismiss,
+      snapPoints: points.map((value) =>
+        /^\d+(\.\d+)?$/.test(value) ? Number(value) : (value as SplitLength),
+      ),
+    };
+  }
+  if (c.presetWidth || c.presetHeight) {
+    o.panel = {
+      sizes: { compacto: panelDimensions(c.presetWidth, c.presetHeight) },
+      ...(c.useDefaultPreset && { defaultSize: 'compacto' }),
+    };
+  }
   if (c.openPreference) o.openPreference = c.openPreference;
   const tabs: NonNullable<SplitContainerOptions['tabs']> = {};
   if (c.tabsEnabled !== undefined) tabs.enabled = c.tabsEnabled;
@@ -356,7 +412,7 @@ export function containerOptions(
   if (!isBody(key) && !isDialog(c.mode) && c.side !== 'right') o.side = c.side;
   if (c.size) o.size = c.size;
   if (c.closeWhenEmpty !== null) o.closeWhenEmpty = c.closeWhenEmpty;
-  if (isDialog(c.mode, key)) {
+  if (isDialog(c.mode, key) || c.dialogChoice) {
     const position = Object.fromEntries(
       Object.entries(c.position).filter(([, value]) => value !== '' && value !== undefined),
     );
@@ -408,8 +464,18 @@ export function openOptions(s: PlaygroundState): SplitWindowOptions {
   if (o.groupKey) options.groupKey = o.groupKey;
   if (!o.activate) options.activate = false;
   if (!o.closable) options.closable = false;
+  if (o.persist) options.persist = true;
+  if (!o.lockToContainer && o.movement !== '') options.canMove = o.movement;
+  if (o.panelSize === 'compacto') options.panel = { size: 'compacto' };
+  if (o.panelSize === 'custom' && (o.panelWidth || o.panelHeight)) {
+    options.panel = { size: panelDimensions(o.panelWidth, o.panelHeight) };
+  }
   if (o.text) options.inputs = { text: o.text };
   return options;
+}
+
+function panelDimensions(width: string, height: string) {
+  return { ...(width && { width }), ...(height && { height }) };
 }
 
 /** A value as TypeScript code in the Prettier style of the repository (trailing commas). */

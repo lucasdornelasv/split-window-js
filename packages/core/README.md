@@ -105,14 +105,18 @@ registry.registerContainer('direito', document.querySelector('#direito')!, { max
 registry.setDefaultContainer('direito');
 
 const ref = controller.open(conteudo, { title: 'Contrato' }, /* adapterOptions */ undefined);
-ref.result.then(
-  (r) => console.log('fechou com', r),
-  () => {},
-);
+ref.result.subscribe({
+  next: (r) => console.log('fechou com', r),
+  error: () => {},
+});
 
 await controller.dismissAll({ containerKey: 'direito' });
 controller.destroy(); // completa os observables
 ```
+
+Para inicializar em memória, use `controller.create(content, { persist: true })` e depois `ref.open()`. Um adaptador que oferece persistência implementa `detachTab(handle)`, que remove o Content do Painel e mantém a instância. `initializeTab(handle)` permite inicialização imediata em `create()`.
+
+As classes `InlineSplitContainerMode`, `PushSplitContainerMode`, `OverlaySplitContainerMode` e `DialogSplitContainerMode` estão disponíveis no core. `registry.registerMode(key, mode, { name })` registra modos reutilizáveis. O adaptador fornece ao modo as medidas, estilos e objetos da plataforma.
 
 API pública do controller:
 

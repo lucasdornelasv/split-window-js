@@ -45,7 +45,7 @@ ngOnDestroy(): void {
 - Desregistrar o container padrão faz o padrão voltar a ser o primeiro container que restou.
 - `setDefaultContainer(null)` remove a escolha explícita e volta ao padrão automático. `getDefaultContainer()` devolve o padrão em vigor (explícito ou automático) e `null` só enquanto nenhum container está configurado; `hasExplicitDefaultContainer()` diz se ele foi escolhido.
 - `provideSplitWindows({ containerDefaults })` define padrões compartilhados, como `tabs`, `stack`, `openPreference`, `closeWhenEmpty`, `closedDropZone`, `expand` e `backdrop`. `containerDefaults.custom` e `containerDefaults.body` aplicam padrões por tipo. As configurações do modo ficam acima desses padrões e as opções do Container têm prioridade final. As opções de exibição seguem a precedência do [guia de modos](modos-e-animacao.md).
-- `name` identifica o Container no menu de movimentação. `label` identifica a zona de soltura e fornece o nome acessível do diálogo. Ambos usam a chave como padrão. `closeWhenEmpty` é `false` por padrão nos Containers da aplicação com os layouts `inline`, `push` e `overlay`. Um Painel vazio nesses Containers exibe o texto `labels.emptyContainer`.
+- `name` é o nome de exibição cadastrado para o Container. `label` identifica a zona de soltura e fornece o nome acessível do diálogo. Ambos usam a chave como padrão. `closeWhenEmpty` é `false` por padrão nos Containers da aplicação com os layouts `inline`, `push` e `overlay`. Um Painel vazio nesses Containers exibe o texto `labels.emptyContainer`.
 - Consultas: `hasContainer(key)`, `getContainerKeys()`, `isContainerOpen(key)`.
 
 ## Links
@@ -84,9 +84,33 @@ Tanto `stack.max` quanto `tabs.max` aceitam um número ou uma função que retor
 | `'tab'`    | Primeiro Painel aberto que aceite o Content, na ordem de abertura.  |
 | `'painel'` | Um novo Painel, dentro dos limites do Container.                    |
 
-Passe `panelKey` para endereçar diretamente um Painel. `ref.moveTo(panelKey)` transfere um Content preservando sua instância. O menu de três pontos transfere o Painel inteiro. Ele lista os outros Containers pelo `name` ou pela chave. O novo Container fornece o modo, o backdrop e a configuração de animação, enquanto o Painel mantém sua chave e suas abas.
+Passe `panelKey` para endereçar diretamente um Painel. `ref.moveTo(panelKey)` transfere um Content preservando sua instância. Use `manager.movePanel(panelKey, containerKey)` para transferir um Painel inteiro. O destino fornece o modo, o backdrop e a animação. O menu de três pontos lista as opções de `allowedModes` para mudar a apresentação dentro do mesmo Container.
 
 Se movimentar um Content abrir o Painel de destino ou fechar o de origem, o Painel correspondente executa `show` ou `hide`. Um Painel que permanece aberto muda de posição imediatamente. Os eventos de transição identificam o Painel e o Container.
+
+## Tamanhos do Painel
+
+Defina os presets em `panel.sizes` e o tamanho inicial em `panel.defaultSize`. Na abertura, `panel.size` aceita o nome de um preset ou um objeto com `width` e `height`. Uma abertura aceita que reutiliza o Painel aplica o tamanho solicitado ao mesmo Painel.
+
+```ts
+const options: SplitContainerOptions = {
+  mode: 'dialog',
+  panel: {
+    sizes: {
+      compacto: { width: '24rem' },
+      amplo: { width: '75vw', height: '70vh' },
+    },
+    defaultSize: 'compacto',
+  },
+};
+
+manager.open(NotaComponent, {
+  containerKey: 'detalhes',
+  panel: { size: 'amplo' },
+});
+```
+
+Passe `options` em `[splitContainerOptions]` ou no registro por código. Em Containers laterais o tamanho define a largura. Em topo ou rodapé, define a altura. Um tamanho personalizado pode atualizar só uma dimensão. Um preset aplica as dimensões que ele define.
 
 ## Bloqueio de rolagem
 

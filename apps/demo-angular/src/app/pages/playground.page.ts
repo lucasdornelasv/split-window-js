@@ -15,6 +15,7 @@ import {
   SplitWindowManager,
   type SplitContainerPosition,
   type SplitBackdropOptions,
+  type SplitWindowRef,
 } from '@split-window/angular';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
@@ -264,6 +265,28 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
               [ngModel]="current().size"
               (ngModelChange)="patchSelected({ size: $event })"
           /></label>
+          @for (field of containerTextFields; track field.key) {
+            <label
+              >{{ field.label }}
+              <input
+                [attr.data-field]="field.key"
+                [placeholder]="field.placeholder"
+                [ngModel]="current()[field.key]"
+                (ngModelChange)="patchContainerField(field.key, $event)"
+              />
+            </label>
+          }
+          @for (field of containerFlags; track field.key) {
+            <label class="demo-check">
+              <input
+                type="checkbox"
+                [attr.data-field]="field.key"
+                [ngModel]="current()[field.key]"
+                (ngModelChange)="patchContainerField(field.key, $event)"
+              />
+              {{ field.label }}
+            </label>
+          }
           <label class="demo-check">
             <input
               type="checkbox"
@@ -746,7 +769,82 @@ const errorText = (e: unknown) => `${(e as Error).name}: ${(e as Error).message}
             />
             canMove só no container de origem</label
           >
+          <label class="demo-check">
+            <input
+              type="checkbox"
+              data-field="persist"
+              [ngModel]="state().open.persist"
+              (ngModelChange)="patchOpen({ persist: $event })"
+            />
+            Manter instância após fechar
+          </label>
+          <label>
+            Movimentação do Content
+            <select
+              data-field="canMove"
+              [ngModel]="state().open.movement"
+              [disabled]="state().open.lockToContainer"
+              (ngModelChange)="patchOpen({ movement: $event })"
+            >
+              <option value="">Padrão</option>
+              <option [ngValue]="false">Desativada</option>
+              <option value="same-panel">Dentro do Painel</option>
+              <option value="same-container">Entre Painéis do Container</option>
+              <option value="any-container">Entre Containers</option>
+            </select>
+          </label>
+          <label>
+            Tamanho na abertura
+            <select
+              data-field="panelSize"
+              [ngModel]="state().open.panelSize"
+              (ngModelChange)="patchOpen({ panelSize: $event })"
+            >
+              <option value="">Padrão do Container</option>
+              <option value="compacto">Preset compacto</option>
+              <option value="custom">Personalizado</option>
+            </select>
+          </label>
+          @if (state().open.panelSize === 'custom') {
+            <label
+              >Largura
+              <input
+                data-field="panelWidth"
+                [ngModel]="state().open.panelWidth"
+                (ngModelChange)="patchOpen({ panelWidth: $event })"
+              />
+            </label>
+            <label
+              >Altura
+              <input
+                data-field="panelHeight"
+                [ngModel]="state().open.panelHeight"
+                (ngModelChange)="patchOpen({ panelHeight: $event })"
+              />
+            </label>
+          }
           <div class="demo-actions">
+            <button type="button" class="demo-button" data-action="create" (click)="create()">
+              create()
+            </button>
+            <button
+              type="button"
+              class="demo-button"
+              data-action="ref-open"
+              [disabled]="!created() || createdOpen()"
+              (click)="openCreated()"
+            >
+              ref.open()
+            </button>
+            <button
+              type="button"
+              class="demo-button"
+              data-action="ref-destroy"
+              [disabled]="!created()"
+              (click)="destroyCreated()"
+            >
+              ref.destroy()
+            </button>
             <button type="button" class="demo-button primary" data-action="open" (click)="open()">
               open()
             </button>
@@ -922,6 +1020,20 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
   readonly current = computed(() => this.state().containers[this.selected()]);
   readonly code = computed(() => playgroundCode(this.state()));
   readonly error = signal('');
+  readonly created = signal<SplitWindowRef | null>(null);
+  readonly createdOpen = signal(false);
+  readonly containerTextFields = [
+    { key: 'presetWidth', label: 'Largura do preset compacto', placeholder: '360px' },
+    { key: 'presetHeight', label: 'Altura do preset compacto', placeholder: '40vh' },
+    { key: 'snapPoints', label: 'Pontos de parada', placeholder: '180px, 45vh' },
+  ] as const;
+  readonly containerFlags = [
+    { key: 'useDefaultPreset', label: 'Usar preset compacto como padrão' },
+    { key: 'dialogChoice', label: 'Permitir modo Diálogo central' },
+    { key: 'canMovePanel', label: 'Permitir mover Painéis' },
+    { key: 'canMoveContent', label: 'Permitir mover Contents' },
+    { key: 'gesturesDismiss', label: 'Permitir recolher com gesto' },
+  ] as const;
   readonly effectiveDefault = signal<string | null>(null);
 
   ngAfterViewInit(): void {
@@ -929,6 +1041,7 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyCreated();
     for (const key of CUSTOM_KEYS) {
       if (this.registry.hasContainer(key)) this.registry.unregisterContainer(key);
     }
@@ -938,6 +1051,10 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
 
   checked(event: Event): boolean {
     return (event.target as HTMLInputElement).checked;
+  }
+
+  patchContainerField<K extends keyof ContainerConfig>(key: K, value: ContainerConfig[K]): void {
+    this.patchSelected({ [key]: value });
   }
 
   patchContainer(key: ContainerKey, change: Partial<ContainerConfig>): void {
@@ -1012,30 +1129,73 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
   }
 
   reset(): void {
+    this.destroyCreated();
     this.state.set(initialState());
     this.selected.set('esquerdo');
     this.apply();
   }
 
   open(count = 1): void {
-    const s = this.state();
     this.error.set('');
     for (let i = 0; i < count; i++) {
       try {
-        const origin = s.open.target || this.registry.getDefaultContainer();
-        const ref = this.manager.open(NoteTabComponent, {
-          ...openOptions(s),
-          ...(s.open.confirmClose ? { canClose: () => confirm('Fechar esta aba?') } : {}),
-          ...(s.open.lockToContainer
-            ? { canMove: (target: { containerKey: string }) => target.containerKey === origin }
-            : {}),
-        });
+        const ref = this.manager.open(NoteTabComponent, this.contentOptions());
         if (ref.rejected) this.error.set('Aba cancelada pelo onReject.');
       } catch (e) {
         this.error.set(errorText(e));
         return;
       }
     }
+  }
+
+  create(): void {
+    this.error.set('');
+    this.destroyCreated();
+    try {
+      const ref = this.manager.create(NoteTabComponent, this.contentOptions());
+      this.created.set(ref);
+      ref.attached.subscribe(() => {
+        if (this.created() === ref) this.createdOpen.set(true);
+      });
+      ref.detached.subscribe(() => {
+        if (this.created() === ref) this.createdOpen.set(false);
+      });
+      ref.destroyed.subscribe(() => {
+        if (this.created() === ref) this.created.set(null);
+      });
+    } catch (e) {
+      this.error.set(errorText(e));
+    }
+  }
+
+  openCreated(): void {
+    this.error.set('');
+    try {
+      if (this.created()?.open() === false) this.error.set('Aba cancelada pelo onReject.');
+    } catch (e) {
+      this.error.set(errorText(e));
+    }
+  }
+
+  destroyCreated(): void {
+    const ref = this.created();
+    this.created.set(null);
+    this.createdOpen.set(false);
+    void ref?.destroy();
+  }
+
+  private contentOptions() {
+    const state = this.state();
+    const origin = state.open.target || this.registry.getDefaultContainer();
+    return {
+      ...openOptions(state),
+      ...(state.open.confirmClose ? { canClose: () => confirm('Fechar esta aba?') } : {}),
+      ...(state.open.lockToContainer
+        ? {
+            canMove: (target: { containerKey: string }) => target.containerKey === origin,
+          }
+        : {}),
+    };
   }
 
   dismissAll(): void {

@@ -143,6 +143,23 @@ export class FakeSplitEngine<TContent = unknown, THost = unknown> implements Spl
     this.tab(handle).containerKey = container.key;
   }
 
+  detachTab(handle: unknown): void | Promise<void> {
+    this.record('detachTab', handle as string);
+    const detach = () => {
+      const tab = this.tab(handle);
+      tab.containerKey = null;
+      tab.active = false;
+    };
+    if (this.deferDestroy)
+      return new Promise((resolve) =>
+        this.pendingDestroys.push(() => {
+          detach();
+          resolve();
+        }),
+      );
+    detach();
+  }
+
   move(handle: unknown, to: ContainerState<THost>, index: number): void {
     this.record('move', handle as string, { index });
     this.tab(handle).containerKey = to.key;

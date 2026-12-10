@@ -21,7 +21,6 @@ import {
   provideSplitAnimationEngines,
   SplitAnimationEngineRegistry,
   splitAnimationEngineRegistryFactory,
-  provideSplitModes,
   SplitWindowController,
   spring,
   type ContainerState,
@@ -381,15 +380,53 @@ describe('modes and animations', () => {
       expect(a.classList).toContain('h1');
     });
 
-    it('provideSplitModes adds modes; local options win over the mode', () => {
-      setup(undefined, [
-        provideSplitModes({ side: { extends: 'push', side: 'top', size: '10px' } }),
-      ]);
+    it('registers modes; local options win over the mode', () => {
+      registry.registerMode('side', { extends: 'push', side: 'top', size: '10px' });
       const host = hostEl();
       registry.registerContainer('s', host, { mode: 'side', size: '99px' });
       manager.open(Tab, { containerKey: 's' });
       expect(host.classList).toContain('split-side--top');
       expect(host.style.height).toBe('99px');
+    });
+
+    it('registers provider modes through the registry before configuring the body', () => {
+      const registerMode = vi.spyOn(SplitContainerRegistry.prototype, 'registerMode');
+      try {
+        const drawer = { extends: 'base', panelClass: 'drawer-panel' };
+        setup({
+          modes: { drawer, base: 'overlay' },
+          bodyContainers: { right: { mode: 'drawer' } },
+        });
+        expect(registerMode).toHaveBeenCalledWith('drawer', drawer);
+        expect(registerMode).toHaveBeenCalledWith('base', 'overlay');
+        expect(registry.getModeName('drawer')).toBe('drawer');
+        manager.open(Tab, { containerKey: 'body-right' });
+        expect(shell('body-right').classList).toContain('drawer-panel');
+        expect(shell('body-right').classList).toContain('split-layout--overlay');
+      } finally {
+        registerMode.mockRestore();
+      }
+    });
+
+    it('registers a mode with a display name and permits local extensions', () => {
+      registry.registerMode(
+        'detalhes',
+        { extends: 'overlay', size: '320px' },
+        { name: 'Detalhes' },
+      );
+      registry.registerContainer('a', hostEl(), {
+        mode: { extends: 'detalhes', size: '400px', panelClass: 'local' },
+      });
+      manager.open(Tab, { containerKey: 'a' });
+      expect(registry.getModeName('detalhes')).toBe('Detalhes');
+      expect(registry.getModeName('dialog')).toBe('dialog');
+      expect(registry.getModeName('unknown')).toBeUndefined();
+      expect(shell('a').classList).toContain('local');
+      expect(shell('a').style.getPropertyValue('--split-size')).toBe('400px');
+    });
+
+    it('reserves built-in mode keys', () => {
+      expect(() => registry.registerMode('dialog', 'overlay')).toThrow(/mode\.key/);
     });
 
     it('a mode class is created with dependency injection', () => {

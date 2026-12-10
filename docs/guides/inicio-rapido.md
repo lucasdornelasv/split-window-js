@@ -18,7 +18,7 @@ private manager = inject(SplitWindowManager);
 
 open() {
   const ref = this.manager.open(NoteTabComponent, { title: 'Nota' });
-  ref.result.then((value) => console.log('closed with', value), () => {});
+  ref.result.subscribe({ next: (value) => console.log('closed with', value), error: () => {} });
 }
 ```
 
@@ -35,11 +35,24 @@ export class NoteTabComponent {
 ## Regras
 
 - Abrir várias vezes com o mesmo título numera as abas: Nota, Nota (2), Nota (3)…
-- `result` resolve no `close(valor)` e rejeita no `dismiss(motivo)`. Um tratador vazio já vem anexado, então ignorar `result` não gera "Uncaught (in promise)".
+- `result` é um Observable por abertura. `close(valor)` emite o valor e completa. `dismiss(motivo)` entrega o motivo como erro. `destroy()` completa a abertura em curso.
 - O container do body é criado no primeiro `open()` e fecha (fica oculto) quando a última aba fecha.
 - Sem `provideSplitWindows()`, injetar o manager ou o registry falha com o erro de injeção do Angular.
 - Sem `injector` nas opções, o pai da aba é o `EnvironmentInjector` do manager (como no `NgbModal`).
 - `ref.setInputData({ ... })` atualiza os inputs do componente aberto: só os que ele declara (pelo nome da propriedade ou pelo alias), ignorando chaves desconhecidas e valores `undefined`.
+
+## Criar, fechar e reabrir um Content
+
+```ts
+const ref = manager.create(NoteTabComponent, { title: 'Rascunho', persist: true });
+ref.open();
+ref.result.subscribe({ next: (value) => console.log(value), error: () => {} });
+await ref.close();
+ref.open({ containerKey: 'body-dialog' });
+await ref.destroy();
+```
+
+`create()` inicializa o Content em memória e `open()` da ref o coloca em um Painel. `manager.open()` usa o mesmo fluxo e inicializa o Content após a admissão. Com `persist: true`, fechar libera a vaga do Painel e mantém a instância em memória. Depois de `hidden`, chame `ref.open()` para começar um novo ciclo e assine o novo `result` ou `asRequest()`.
 
 ## A aba como requisição
 

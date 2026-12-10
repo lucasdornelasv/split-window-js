@@ -2,6 +2,15 @@
 
 Os pacotes `@split-window/core`, `@split-window/css-animation`, `@split-window/keyframes-animation` e `@split-window/angular` saem juntos, com a mesma versão (semver em lockstep).
 
+## 0.8.0 — 2026-12-10
+
+- Os modos de Container e o registro de modos passaram para o core. Use `provideSplitWindows({ modes })` na inicialização ou `registry.registerMode()` em runtime. O Angular continua exportando as classes de modo.
+- O menu do Painel usa `allowedModes` para mudar sua apresentação no mesmo Container, preservando a chave do Painel e os Contents. `manager.movePanel()` continua disponível.
+- `create()`, `ref.open()`, `ref.destroy()` e `persist` permitem inicializar um Content em memória, removê-lo do Painel ao fechar e reutilizar a mesma instância. `attached`, `detached` e `destroyed` expõem o vínculo com o Painel e a vida da instância.
+- `ref.result` passou a ser um Observable por abertura. Use `subscribe()` ou `firstValueFrom()` para consumir o resultado. `asRequest()` continua completando sem valor no cancelamento.
+- `panel.sizes`, `panel.defaultSize` e `panel.size` definem tamanhos por Painel. Os presets de `canMove` e as opções `canMoveContent` e `canMovePanel` controlam a movimentação.
+- `gestures` habilita arraste, paradas de tamanho e recolhimento de Painéis de borda. A saída respeita os guards e usa a animação configurada.
+
 ## 0.7.0 — 2026-12-09
 
 - Um Container pode montar vários Painéis com identidade própria e Contents preservados. `tabs`, `stack`, `openMode` e `openPreference` controlam a admissão e a apresentação.

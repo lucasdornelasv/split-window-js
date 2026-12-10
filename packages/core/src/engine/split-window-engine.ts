@@ -42,8 +42,12 @@ export interface SplitWindowEngine<TContent = unknown, THost = unknown, TAdapter
     ref: SplitWindowRef,
     adapterOptions: TAdapterOptions | undefined,
   ): TabHandle;
+  /** Initializes an instance created before it is attached to a Panel. */
+  initializeTab?(tab: TabHandle): void;
   /** Places a new tab in a container, inactive. */
   attach(tab: TabHandle, container: ContainerState<THost>, index: number): void;
+  /** Removes a persistent Content from its Panel, preserving its instance. */
+  detachTab?(tab: TabHandle): void | Promise<void>;
   /** Moves a tab to another container without destroying it. */
   move(tab: TabHandle, to: ContainerState<THost>, index: number): void;
   /** Rehomes an already mounted panel, keeping its rendered contents. */

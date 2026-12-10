@@ -14,7 +14,7 @@ private manager = inject(SplitWindowManager);
 
 open() {
   const ref = this.manager.open(NoteTabComponent, { title: 'Nota' });
-  ref.result.then((value) => console.log('closed with', value), () => {});
+  ref.result.subscribe({ next: (value) => console.log('closed with', value), error: () => {} });
 }`;
 
 const REQUEST_CODE = `// the tab as a request: emits the close result and completes

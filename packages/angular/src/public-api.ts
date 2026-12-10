@@ -2,11 +2,7 @@
  * Public API of @split-window/angular. Re-exports the core types an Angular app needs, so it
  * imports only from this package (plus the animation engine packages it chooses).
  */
-export {
-  provideSplitWindows,
-  provideSplitModes,
-  provideSplitAnimationEngines,
-} from './lib/provide-split-windows';
+export { provideSplitWindows, provideSplitAnimationEngines } from './lib/provide-split-windows';
 export { SplitWindowManager } from './lib/manager/split-window-manager';
 export { SplitWindowController } from './lib/controller/split-window-controller';
 export { splitAnimationEngineRegistryFactory } from './lib/animation/split-animation-engine-registry';
@@ -118,6 +114,14 @@ export type {
   SplitAnimationPhase,
   SplitAnimationPhaseInput,
   SplitOpenMode,
+  SplitCanMove,
+  SplitContentAttachment,
+  SplitReopenOptions,
+  SplitPanelSize,
+  SplitPanelOpenOptions,
+  SplitPanelDefaults,
+  SplitPanelGestures,
+  SplitAllowedMode,
   SplitTabsOptions,
   SplitStackOptions,
   SplitPanelCapacityContext,

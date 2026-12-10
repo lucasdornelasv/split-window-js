@@ -160,6 +160,8 @@ export interface SplitAnimationContext<TElement = unknown> {
   readonly from: SplitAnimationFrame;
   readonly to: SplitAnimationFrame;
   readonly properties: SplitAnimationProperties;
+  /** Continuation of an outward drag into the Panel's hide transition. */
+  readonly gesture?: { from: { x: number; y: number }; to: { x: number; y: number } };
   /** Settings of this phase (`animation.show`/`animation.hide` over the shared options). */
   readonly options: SplitAnimationSettings;
   /** The user asked the system for reduced motion. */

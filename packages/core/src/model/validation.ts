@@ -6,6 +6,7 @@ import {
   type SplitContainerOptions,
   type SplitExpandOptions,
   type SplitWindowOptions,
+  type SplitCanMove,
 } from './types.js';
 
 const OVERFLOW = ['reject', 'replace-oldest', 'replace-lru', 'replace-same-label'];
@@ -72,7 +73,40 @@ export function validateWindowOptions(options: SplitWindowOptions | undefined): 
   optionalBoolean('activate', options.activate);
   optionalBoolean('closable', options.closable);
   optionalFunction('canClose', options.canClose);
-  optionalFunction('canMove', options.canMove);
+  validateCanMove(options.canMove);
+  optionalBoolean('persist', options.persist);
+  if (options.panel !== undefined) {
+    if (!options.panel || typeof options.panel !== 'object' || Array.isArray(options.panel))
+      fail('panel', options.panel, 'objeto de opções');
+    validateSizeChoice('panel.size', options.panel.size);
+  }
+}
+
+export function validateCanMove(value: SplitCanMove | null | undefined): void {
+  if (value == null || value === false || typeof value === 'function') return;
+  if (value !== 'same-panel' && value !== 'same-container' && value !== 'any-container')
+    fail('canMove', value, 'false | same-panel | same-container | any-container ou função');
+}
+
+function validateSize(option: string, size: unknown): void {
+  if (!size || typeof size !== 'object' || Array.isArray(size)) {
+    fail(option, size, 'objeto com width ou height');
+  }
+  const { width, height } = size as { width?: unknown; height?: unknown };
+  if (width === undefined && height === undefined) fail(option, size, 'width ou height');
+  for (const [key, value] of [
+    ['width', width],
+    ['height', height],
+  ] as const) {
+    if (value === undefined) continue;
+    if (typeof value === 'number') validateLength(`${option}.${key}`, value);
+    else optionalString(`${option}.${key}`, value, false);
+  }
+}
+
+function validateSizeChoice(option: string, size: unknown): void {
+  if (typeof size === 'string') optionalString(option, size, false);
+  else if (size !== undefined) validateSize(option, size);
 }
 
 export function validateExpandOptions(
@@ -151,6 +185,35 @@ export function validateContainerOptions(
   }
   optionalBoolean(p('tabs.showWhenMultiple'), options.tabs?.showWhenMultiple);
   optionalBoolean(p('closeWhenEmpty'), options.closeWhenEmpty);
+  optionalBoolean(p('canMovePanel'), options.canMovePanel);
+  optionalBoolean(p('canMoveContent'), options.canMoveContent);
+  if (options.panel !== undefined) {
+    const { panel } = options;
+    if (!panel || typeof panel !== 'object' || Array.isArray(panel))
+      fail(p('panel'), panel, 'objeto');
+    if (panel.sizes !== undefined) {
+      if (!panel.sizes || typeof panel.sizes !== 'object' || Array.isArray(panel.sizes))
+        fail(p('panel.sizes'), panel.sizes, 'objeto de presets');
+      for (const [key, size] of Object.entries(panel.sizes)) {
+        optionalString(p('panel.sizes.key'), key, false);
+        validateSize(p(`panel.sizes.${key}`), size);
+      }
+    }
+    validateSizeChoice(p('panel.defaultSize'), panel.defaultSize);
+  }
+  if (options.allowedModes !== undefined && !Array.isArray(options.allowedModes))
+    fail(p('allowedModes'), options.allowedModes, 'lista de modos');
+  if (options.gestures !== undefined && options.gestures !== false) {
+    const { gestures } = options;
+    if (!gestures || typeof gestures !== 'object' || Array.isArray(gestures))
+      fail(p('gestures'), gestures, 'false ou objeto');
+    optionalBoolean(p('gestures.dismiss'), gestures.dismiss);
+    if (gestures.snapPoints !== undefined) {
+      if (!Array.isArray(gestures.snapPoints) || gestures.snapPoints.length === 0)
+        fail(p('gestures.snapPoints'), gestures.snapPoints, 'lista de tamanhos');
+      for (const point of gestures.snapPoints) validateLength(p('gestures.snapPoints'), point);
+    }
+  }
   optionalString(p('label'), options.label);
   if (closedDropZone !== undefined) {
     if (closedDropZone === null || typeof closedDropZone !== 'object') {

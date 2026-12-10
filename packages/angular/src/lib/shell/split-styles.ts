@@ -50,6 +50,24 @@ split-container.split-container--expanded {
   box-shadow: var(--split-shadow);
 }
 
+.split-gesture-handle {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  min-width: 30px;
+}
+.split-gesture-handle:active { cursor: grabbing; }
+.split-gesture-handle span {
+  display: block;
+  width: 18px;
+  height: 4px;
+  border-radius: 4px;
+  background: currentColor;
+}
+.split-gesture-handle[data-gesture-axis="width"] span {
+  width: 4px;
+  height: 16px;
+}
 .split-strip-row {
   display: flex;
   align-items: stretch;

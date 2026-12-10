@@ -1,5 +1,10 @@
 import type { Observable } from 'rxjs';
 import type { SplitWindowRef } from '../controller/split-window-ref.js';
+import type {
+  SplitClassInput,
+  SplitContainerPosition,
+  SplitModeInput,
+} from '../modes/container-mode.js';
 
 /** One of the four window edges that can hold a body container. */
 export type SplitBodySide = 'left' | 'right' | 'top' | 'bottom';
@@ -31,7 +36,7 @@ export interface SplitRect {
 }
 
 /** What closed the tab, passed to `canClose`. */
-export type SplitCloseTrigger = 'tab-button' | 'close-all' | 'close' | 'dismiss';
+export type SplitCloseTrigger = 'tab-button' | 'close-all' | 'close' | 'dismiss' | 'gesture';
 
 export interface SplitCloseContext {
   ref: SplitWindowRef;
@@ -53,6 +58,31 @@ export type SplitMoveGuard = (target: {
   panelKey?: string;
   index?: number;
 }) => boolean;
+
+export type SplitCanMove =
+  false | 'same-panel' | 'same-container' | 'any-container' | SplitMoveGuard;
+
+export interface SplitPanelSize {
+  width?: number | string;
+  height?: number | string;
+}
+
+export interface SplitPanelOpenOptions {
+  size?: string | SplitPanelSize;
+}
+
+export interface SplitPanelDefaults {
+  sizes?: Readonly<Record<string, SplitPanelSize>>;
+  defaultSize?: string | SplitPanelSize;
+}
+
+export type SplitAllowedMode = string | { key: string; name?: string; mode: SplitModeInput };
+
+export interface SplitPanelGestures {
+  dismiss?: boolean;
+  /** Stops along the Panel's edge axis, in pixels or CSS lengths relative to its containing area. */
+  snapPoints?: readonly (number | string)[];
+}
 
 /** Selects whether an opening may reuse an open panel or create one. */
 export type SplitOpenMode = 'auto' | 'tab' | 'painel';
@@ -76,7 +106,22 @@ export interface SplitWindowOptions {
   /** Verification called on every close request. */
   canClose?: SplitCloseGuard;
   /** Veto for moves to another position or container. */
-  canMove?: SplitMoveGuard;
+  canMove?: SplitCanMove;
+  /** Keeps the Content instance detached in memory after closing. */
+  persist?: boolean;
+  /** Applies to the Panel that accepts this opening. */
+  panel?: SplitPanelOpenOptions;
+}
+
+export type SplitReopenOptions = Pick<
+  SplitWindowOptions,
+  'containerKey' | 'panelKey' | 'openMode' | 'activate' | 'panel'
+>;
+
+export interface SplitContentAttachment {
+  readonly containerKey: string;
+  readonly panelKey: string;
+  readonly reason: 'open' | 'move' | 'close' | 'dismiss' | 'destroy';
 }
 
 /** Context passed to `maxTabs` functions and overflow/reject handlers. */
@@ -206,19 +251,26 @@ export function mergeBackdrop(
 }
 
 export interface SplitContainerOptions<THost = unknown> {
-  /** Name shown in the list of destinations. Defaults to the registration key. */
+  /** Display name of the Container. Defaults to its registration key. */
   name?: string;
   tabs?: SplitTabsOptions;
   stack?: SplitStackOptions;
+  panel?: SplitPanelDefaults;
+  allowedModes?: readonly SplitAllowedMode[];
+  canMovePanel?: boolean;
+  canMoveContent?: boolean;
+  gestures?: false | SplitPanelGestures;
   /** First destination attempted by openMode: auto. Default: tab. */
   openPreference?: Exclude<SplitOpenMode, 'auto'>;
-  /**
-   * Display mode. The core only checks its shape (a name, an object or a function); the
-   * adapter resolves it (built-in layouts, registered modes, classes...).
-   */
-  mode?: unknown;
-  /** Open/close animation. The core only checks its shape; the adapter resolves it. */
+  /** Built-in layout, registered mode name, definition, mode class, instance, or factory. */
+  mode?: SplitModeInput;
+  /** Positioning of the dialog inside the viewport or parent. */
+  position?: SplitContainerPosition;
+  /** Open, close, and attention animation options. */
   animation?: unknown;
+  hostClass?: SplitClassInput;
+  panelClass?: SplitClassInput;
+  backdropClass?: SplitClassInput;
   /**
    * Edge the panel docks to in the `push` and `overlay` layouts. Body containers take it
    * from their key, so it is invalid there. Default: `'right'`.
@@ -336,7 +388,7 @@ export interface TabState {
   readonly groupKey: string | null;
   readonly ordinal: number;
   readonly closable: boolean;
-  readonly containerKey: string;
+  readonly containerKey: string | null;
   readonly panelKey?: string;
 }
 
@@ -347,6 +399,9 @@ export interface ContainerState<THost = unknown> {
   readonly containerKey?: string;
   readonly panelKey?: string;
   readonly stackEnabled?: boolean;
+  readonly panelMode?: SplitModeInput;
+  readonly panelSize?: SplitPanelSize;
+  readonly panelRevision?: number;
   readonly name?: string;
   readonly kind: 'custom' | 'body';
   readonly side: SplitBodySide | null;

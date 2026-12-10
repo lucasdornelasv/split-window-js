@@ -80,7 +80,7 @@ export abstract class BaseSplitWindowEngine<
   private connectedController: SplitWindowController<TContent, THost, TAdapterOptions> | null =
     null;
   private readonly running = new Map<string, RunningTransition<THost, TElement>>();
-  private readonly deferred = new Map<string, { handle: TabHandle; resolve: () => void }[]>();
+  private readonly deferred = new Map<string, (() => void)[]>();
   private readonly transitionsSubject = new Subject<SplitContainerTransitionEvent>();
   private lazyNoopEngine: NoopSplitAnimationEngine<TElement> | null = null;
 
@@ -157,15 +157,27 @@ export abstract class BaseSplitWindowEngine<
    * end (the promise resolves then).
    */
   destroy(handle: TabHandle): void | Promise<void> {
+    return this.afterExit(handle, () => this.destroyTab(handle));
+  }
+
+  /** Performs a Content operation after the last Panel's exit transition. */
+  protected afterExit(handle: TabHandle, operation: () => void): void | Promise<void> {
     const key = this.containerOfTab(handle);
     if (key !== null && this.running.get(key)?.phase === 'hide') {
-      return new Promise<void>((resolve) => {
+      return new Promise<void>((resolve, reject) => {
         const list = this.deferred.get(key) ?? [];
-        list.push({ handle, resolve });
+        list.push(() => {
+          try {
+            operation();
+            resolve();
+          } catch (error) {
+            reject(error);
+          }
+        });
         this.deferred.set(key, list);
       });
     }
-    this.destroyTab(handle);
+    operation();
   }
 
   /** Whether the container is running an animation. */
@@ -278,10 +290,7 @@ export abstract class BaseSplitWindowEngine<
     const list = this.deferred.get(key);
     if (!list) return;
     this.deferred.delete(key);
-    for (const { handle, resolve } of list) {
-      this.destroyTab(handle);
-      resolve();
-    }
+    for (const operation of list) operation();
   }
 
   private emit(

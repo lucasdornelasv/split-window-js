@@ -195,7 +195,7 @@ test.describe('Modos e animação', () => {
     await expect(panels.first().getByRole('tab')).toHaveCount(2);
   });
 
-  test('moves a body push panel to body-dialog and back without replacing its contents', async ({
+  test('switches a body push panel to dialog and back without replacing its contents', async ({
     page,
   }) => {
     await gotoPage(page, 'modos');
@@ -210,8 +210,8 @@ test.describe('Modos e animação', () => {
     await panel.locator('textarea:visible').fill('mantido na transferência');
 
     await panel.getByRole('button', { name: 'Opções do painel' }).click();
-    await page.getByRole('menuitem', { name: 'body-dialog' }).click();
-    await expect(panel).toHaveAttribute('data-container-key', 'body-dialog');
+    await page.getByRole('menuitem', { name: 'dialog', exact: true }).click();
+    await expect(panel).toHaveAttribute('data-container-key', 'body-right');
     await expect(panel).toHaveAttribute('role', 'dialog');
     await expect(panel.getByRole('tab')).toHaveCount(2);
     await expect(panel.locator('textarea:visible')).toHaveValue('mantido na transferência');
@@ -220,7 +220,7 @@ test.describe('Modos e animação', () => {
       .toBe('0px');
 
     await panel.getByRole('button', { name: 'Opções do painel' }).click();
-    await page.getByRole('menuitem', { name: 'body-right' }).click();
+    await page.getByRole('menuitem', { name: 'Padrão do Container', exact: true }).click();
     await expect(panel).toHaveAttribute('data-container-key', 'body-right');
     await expect(panel.locator('textarea:visible')).toHaveValue('mantido na transferência');
     await expect
@@ -900,6 +900,98 @@ test.describe('Playground', () => {
     await expect(code(page)).not.toContainText("origin: 'bottom'");
     await expect(code(page)).not.toContainText('distance: 32');
   });
+
+  test('creates a persistent Content, reopens the same instance and destroys it', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'playground');
+    const field = (name: string) => page.locator(`[data-field="${name}"]`);
+    const action = (name: string) => page.locator(`[data-action="${name}"]`);
+    await field('target').selectOption('body-right');
+    await field('persist').check();
+    await action('create').click();
+    const panel = container(page, 'body-right');
+    await expect(panel).toHaveCount(0);
+    await action('ref-open').click();
+    const note = panel.locator('textarea');
+    await note.fill('rascunho persistente');
+    await panel.locator('.split-tab__close').click();
+    await expect(panel).toBeHidden();
+    await expect(note).toHaveCount(0);
+    await action('ref-open').click();
+    await expect(note).toHaveValue('rascunho persistente');
+    await action('ref-destroy').click();
+    await expect(panel).toBeHidden();
+    await expect(note).toHaveCount(0);
+    await expect(action('ref-open')).toBeDisabled();
+  });
+
+  test('resizes a reused Panel and hides the tabless handle when movement is blocked', async ({
+    page,
+  }) => {
+    await gotoPage(page, 'playground');
+    const field = (name: string) => page.locator(`[data-field="${name}"]`);
+    await page.locator('[data-edit="body-right"]').click();
+    await field('presetWidth').fill('290px');
+    await field('useDefaultPreset').check();
+    await field('tabsShowWhenMultiple').check();
+    await field('canMoveContent').uncheck();
+    await field('target').selectOption('body-right');
+    await page.locator('[data-action="open"]').click();
+    const panel = container(page, 'body-right');
+    const width = () => panel.evaluate((el) => el.getBoundingClientRect().width);
+    await expect.poll(width).toBe(290);
+    await expect(panel.getByRole('button', { name: 'Mover conteúdo' })).toHaveCount(0);
+    await field('panelSize').selectOption('custom');
+    await field('panelWidth').fill('380px');
+    await page.locator('[data-action="open"]').click();
+    await expect.poll(width).toBe(380);
+    await expect(panel.getByRole('tab')).toHaveCount(2);
+  });
+
+  for (const engine of ['css', 'keyframes']) {
+    test(`snaps and dismisses a bottom Panel with the ${engine} exit`, async ({ page }) => {
+      await gotoPage(page, 'playground');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await page.locator('[data-enable="body-bottom"]').check();
+      await page.locator('[data-edit="body-bottom"]').click();
+      await field('size').fill('300px');
+      await field('gesturesDismiss').check();
+      await field('snapPoints').fill('160px, 300px, 420px');
+      await field('animation').check();
+      await field('engine').selectOption(engine);
+      await field('hide-preset').selectOption('slide');
+      await field('hide-duration').fill('450');
+      await field('target').selectOption('body-bottom');
+      await page.locator('[data-action="open"]').click();
+      const panel = container(page, 'body-bottom');
+      await expect(panel).toBeVisible();
+      await expect(panel).not.toHaveClass(/split-animating/);
+      const handle = panel.locator('.split-gesture-handle');
+      const box = (await handle.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 126, { steps: 18 });
+      await page.mouse.up();
+      const height = () => panel.evaluate((el) => el.getBoundingClientRect().height);
+      await expect.poll(height).toBe(160);
+
+      const snap = (await handle.boundingBox())!;
+      const x = snap.x + snap.width / 2;
+      const y = snap.y + snap.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + 62, { steps: 10 });
+      await expect
+        .poll(() => panel.evaluate((el) => getComputedStyle(el).translate))
+        .toContain('62px');
+      await page.mouse.up();
+      await expect(panel).toHaveClass(/split-animating/);
+      const t = await panel.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).m42);
+      expect(t).toBeGreaterThanOrEqual(55);
+      await expect(panel).toBeHidden();
+    });
+  }
 
   test('accumulates the body push for stacked panels and restores it when an older one closes', async ({
     page,

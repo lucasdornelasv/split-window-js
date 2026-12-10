@@ -176,7 +176,19 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
     const preset = this.presetOf(ctx);
     const { elements, properties, from, to, phase } = ctx;
     const targets: SplitKeyframesTarget[] = [];
-    const shell = preset ? this.presetShellKeyframes(preset, ctx) : this.shellKeyframes(ctx);
+    let shell = preset ? this.presetShellKeyframes(preset, ctx) : this.shellKeyframes(ctx);
+    if (ctx.gesture && phase === 'hide' && ctx.options.preset !== 'none') {
+      const { from, to } = ctx.gesture;
+      if (shell.length < 2) shell = [...shell, ...Array<Keyframe>(2 - shell.length).fill({})];
+      shell = shell.map((frame, index) => {
+        const progress = index / (shell.length - 1);
+        const x = from.x + (to.x - from.x) * progress;
+        const y = from.y + (to.y - from.y) * progress;
+        return ctx.options.preset === 'slide'
+          ? { ...frame, transform: `translate(${x}px, ${y}px)` }
+          : { ...frame, translate: `${x}px ${y}px` };
+      });
+    }
     targets.push({ element: elements.shell, keyframes: shell });
     if (phase === 'attention' || ctx.options.preset === 'none') return targets;
 

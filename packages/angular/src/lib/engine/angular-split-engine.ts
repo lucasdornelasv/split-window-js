@@ -33,6 +33,7 @@ import {
   SplitStyleStash,
   type ContainerState,
   type SplitAnimationEngine,
+  type SplitAnimationContext,
   type SplitRect,
   type SplitTransitionPlan,
   type SplitWindowRef,
@@ -49,6 +50,15 @@ import {
 } from '../shell/split-drop-zone-layer.component';
 import { SPLIT_WINDOW_CONFIG } from '../tokens';
 import { rendererDomWriter } from './renderer-dom-writer';
+import {
+  closestStop,
+  gestureAxis,
+  gestureOffset,
+  gesturePosition,
+  pointerCoordinate,
+  shouldDismissGesture,
+  type GestureAxis,
+} from './panel-gesture';
 import { lockScroll, scrollLockTarget } from './scroll-lock';
 import type { SplitAngularTabOptions, SplitContent, SplitTemplateContext } from '../types';
 
@@ -82,6 +92,7 @@ export interface SplitContainerDisplay {
   resolved: SplitResolvedMode;
   /** `container.options` the mode was resolved from: a new object means a reconfiguration. */
   options: object;
+  panelRevision?: number;
   /** Classes and styles of the mode, kept while the container exists. */
   stash: SplitStyleStash;
 }
@@ -115,6 +126,24 @@ export interface SplitShellEntry {
   /** Context of the applied open layout; `null` while closed. */
   modeCtx: SplitModeContext | null;
   scrollLock?: { target: HTMLElement; release: () => void };
+}
+
+interface PanelGesture {
+  key: string;
+  entry: SplitShellEntry;
+  axis: GestureAxis;
+  pointerId: number;
+  start: number;
+  last: number;
+  lastTime: number;
+  speed: number;
+  startSize: number;
+  size: number;
+  distance: number;
+  dismiss: boolean;
+  stops: readonly number[];
+  stash: SplitStyleStash;
+  released: boolean;
 }
 
 const hasMoveBefore =
@@ -202,6 +231,9 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   protected readonly shells = new Map<string, SplitShellEntry>();
   /** Modes of custom containers prepared on registration, before their first tab. */
   protected readonly prepared = new Map<string, SplitContainerDisplay>();
+  private gesture?: PanelGesture;
+  private readonly gestureExit = new Map<string, NonNullable<SplitAnimationContext['gesture']>>();
+  private readonly gestureSettles = new WeakMap<HTMLElement, Animation>();
   private layerRef: ComponentRef<SplitDropZoneLayerComponent> | null = null;
   private expandLayer: HTMLElement | null = null;
   private readonly lastKnownRects = new WeakMap<HTMLElement, SplitRect>();
@@ -334,6 +366,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   movePanel(container: ContainerState<HTMLElement>): void {
     const entry = this.shells.get(container.key);
     if (!entry) return;
+    this.cancelPanelGesture(container.key);
     const focus = this.document.activeElement;
     const restoreFocus = focus instanceof HTMLElement && entry.shell.contains(focus);
     this.completeTransition(container.key, true);
@@ -385,7 +418,11 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   applyContainerOptions(container: ContainerState<HTMLElement>): void {
     const entry = this.shells.get(container.key);
     if (!entry) return;
-    if (entry.display.options !== container.options) {
+    if (
+      entry.display.options !== container.options ||
+      entry.display.panelRevision !== container.panelRevision
+    ) {
+      this.cancelPanelGesture(container.key);
       if (container.kind === 'custom' && container.stackEnabled && !entry.ownedHost) {
         this.movePanel(container);
         return;
@@ -409,6 +446,201 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       }
       if (reposition && container.expanded) entry.expandCleanup = this.expand(container, entry);
     }
+  }
+
+  panelGestureAxis(key: string): GestureAxis | null {
+    const resolved = this.resolvedMode(key);
+    if (
+      !resolved?.gestures ||
+      !(resolved.gestures.dismiss || resolved.gestures.snapPoints?.length)
+    ) {
+      return null;
+    }
+    if (resolved.layout === 'overlay' || resolved.layout === 'push')
+      return gestureAxis(resolved.side);
+    if (resolved.layout !== 'dialog') return null;
+    const { vertical, horizontal } = resolved.position;
+    if (vertical === 'top' || vertical === 'bottom') return gestureAxis(vertical);
+    if (horizontal === 'left' || horizontal === 'right') return gestureAxis(horizontal);
+    return null;
+  }
+
+  startPanelGesture(key: string, event: PointerEvent): void {
+    if (this.gesture || !event.isPrimary || event.button !== 0) return;
+    const info = this.panelGestureInfo(key);
+    if (!info) return;
+    const { entry, axis } = info;
+    this.gestureSettles.get(entry.shell)?.cancel();
+    const size = entry.shell.getBoundingClientRect()[axis.axis];
+    const start = pointerCoordinate(axis, event);
+    this.gesture = {
+      ...info,
+      key,
+      pointerId: event.pointerId,
+      start,
+      last: start,
+      lastTime: event.timeStamp,
+      speed: 0,
+      startSize: size,
+      size,
+      distance: 0,
+      stash: new SplitStyleStash(this.domWriter),
+      released: false,
+    };
+    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+  }
+
+  updatePanelGesture(event: PointerEvent): void {
+    const drag = this.gesture;
+    if (!drag || drag.released || drag.pointerId !== event.pointerId) return;
+    const { entry, axis, stash } = drag;
+    const position = pointerCoordinate(axis, event);
+    const time = event.timeStamp - drag.lastTime;
+    if (time > 0 && position !== drag.last) {
+      drag.speed = (axis.sign * (position - drag.last)) / time;
+      drag.last = position;
+      drag.lastTime = event.timeStamp;
+    }
+    const outward = axis.sign * (position - drag.start);
+    if (outward === 0 && drag.distance === 0 && drag.size === drag.startSize) return;
+    const preview = gesturePosition(drag.startSize, outward, drag.stops, drag.dismiss);
+    if (drag.stops.length) {
+      const size = `${preview.size}px`;
+      if (entry.dialogLayer) stash.set(entry.dialogLayer, `--split-dialog-${axis.axis}`, size);
+      else if (entry.bodyHost) stash.set(entry.bodyHost, '--split-body-size', size);
+      else {
+        stash.set(entry.shell, '--split-size', size);
+        if (entry.display.resolved.layout === 'push') stash.set(entry.home, axis.axis, size);
+      }
+    }
+    const { x, y } = gestureOffset(axis, preview.distance);
+    stash.set(entry.shell, 'translate', `${x}px ${y}px`);
+    drag.distance = preview.distance;
+    drag.size = preview.size;
+  }
+
+  async finishPanelGesture(event: PointerEvent): Promise<void> {
+    const drag = this.gesture;
+    if (!drag || drag.released || drag.pointerId !== event.pointerId) return;
+    this.updatePanelGesture(event);
+    drag.released = true;
+    const { key, entry, axis, distance, size } = drag;
+    const speed = event.timeStamp - drag.lastTime < 100 ? drag.speed : 0;
+    if (drag.dismiss && shouldDismissGesture(distance, size, speed)) {
+      const closed = await this.controller.dismissPanelByGesture(key, () => {
+        this.cancelPanelGesture(key);
+        if (drag.stops.length) this.controller.snapPanel(key, axis.axis, size);
+        this.gestureExit.set(key, {
+          from: gestureOffset(axis, distance),
+          to: gestureOffset(axis, Math.max(size, distance) + 24),
+        });
+      });
+      if (closed) return;
+    }
+    if (this.gesture !== drag) return;
+    this.cancelPanelGesture(key);
+    const stop = size !== drag.startSize ? closestStop(drag.stops, size) : undefined;
+    if (stop !== undefined) this.controller.snapPanel(key, axis.axis, stop);
+    this.settlePanelGesture(entry, axis, distance, size, stop ?? drag.startSize);
+  }
+
+  cancelPanelPointer(event: PointerEvent): void {
+    const drag = this.gesture;
+    if (drag && !drag.released && drag.pointerId === event.pointerId) {
+      this.cancelPanelGesture(drag.key);
+      this.settlePanelGesture(drag.entry, drag.axis, drag.distance, drag.size, drag.startSize);
+    }
+  }
+
+  handlePanelGestureKey(key: string, event: KeyboardEvent): void {
+    const info = this.panelGestureInfo(key);
+    if (!info) return;
+    const { entry, axis, stops, dismiss } = info;
+    const arrows = axis.axis === 'width' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+    const index = arrows.indexOf(event.key);
+    if (index < 0) return;
+    event.preventDefault();
+    const outward = index === (axis.sign === 1 ? 1 : 0);
+    const size = entry.shell.getBoundingClientRect()[axis.axis];
+    const next = outward
+      ? [...stops].reverse().find((stop) => stop < size - 1)
+      : stops.find((stop) => stop > size + 1);
+    if (next !== undefined) this.controller.snapPanel(key, axis.axis, next);
+    else if (outward && dismiss) void this.controller.dismissPanelByGesture(key, () => {});
+  }
+
+  private panelGestureInfo(key: string) {
+    const entry = this.shells.get(key);
+    const record = this.controller.registry._get(key);
+    const axis = this.panelGestureAxis(key);
+    if (
+      !entry ||
+      !axis ||
+      !record?.open ||
+      record.expanded ||
+      this.isTransitioning(key) ||
+      this.controller.draggingTab ||
+      this.controller.isClosingAll(key)
+    )
+      return null;
+    const { resolved } = entry.display;
+    const viewport = {
+      width: this.document.documentElement.clientWidth,
+      height: this.document.documentElement.clientHeight,
+    };
+    const area =
+      (entry.dialogLayer?.parentElement !== this.document.body && resolved.kind !== 'body'
+        ? this.panelAnchor(entry)?.getBoundingClientRect()
+        : null) ?? viewport;
+    const stops = [
+      ...new Set(
+        (resolved.gestures?.snapPoints ?? []).map((point) =>
+          Math.min(
+            area[axis.axis],
+            resolveLength(point, axis.axis === 'width' ? 'x' : 'y', viewport, area) ?? 0,
+          ),
+        ),
+      ),
+    ]
+      .filter((size) => size > 0)
+      .sort((a, b) => a - b);
+    return { entry, axis, stops, dismiss: resolved.gestures?.dismiss === true };
+  }
+
+  private cancelPanelGesture(key: string): void {
+    if (this.gesture?.key !== key) return;
+    this.gesture.stash.restore();
+    this.gesture = undefined;
+  }
+
+  private settlePanelGesture(
+    entry: SplitShellEntry,
+    axis: GestureAxis,
+    distance: number,
+    fromSize: number,
+    toSize: number,
+  ): void {
+    const { shell } = entry;
+    if (!shell.animate || this.prefersReducedMotion() || (distance === 0 && fromSize === toSize))
+      return;
+    const { x, y } = gestureOffset(axis, distance);
+    const ratio = toSize > 0 ? fromSize / toSize : 1;
+    const scale = axis.axis === 'width' ? `${ratio} 1` : `1 ${ratio}`;
+    const transformOrigin = {
+      left: 'left center',
+      right: 'right center',
+      top: 'center top',
+      bottom: 'center bottom',
+    }[axis.side];
+    this.gestureSettles.get(shell)?.cancel();
+    const animation = shell.animate(
+      [
+        { translate: `${x}px ${y}px`, scale, transformOrigin },
+        { translate: '0px 0px', scale: '1', transformOrigin },
+      ],
+      { duration: 160, easing: 'ease-out' },
+    );
+    this.gestureSettles.set(shell, animation);
   }
 
   /** Content element of a mounted container. */
@@ -450,6 +682,9 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   protected destroyShell(key: string): void {
     const entry = this.shells.get(key);
     if (!entry) return;
+    this.cancelPanelGesture(key);
+    this.gestureExit.delete(key);
+    this.gestureSettles.get(entry.shell)?.cancel();
     try {
       this.cancelTransition(key);
       this.removeLayout(entry);
@@ -514,6 +749,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     return {
       resolved: this.resolver.resolve(container),
       options: container.options,
+      panelRevision: container.panelRevision,
       stash: new SplitStyleStash(this.domWriter),
     };
   }
@@ -567,6 +803,10 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
         stash.set(shell, '--split-h', horizontal ? 'auto' : 'var(--split-size)');
         if (layout === 'overlay' && size) stash.set(shell, '--split-size', size);
       }
+    }
+    if (shell && layout === 'inline') {
+      if (resolved.width) stash.set(shell, 'width', resolved.width);
+      if (resolved.height) stash.set(shell, 'height', resolved.height);
     }
     if (backdrop) stash.addClass(backdrop, ...resolved.backdropClass);
   }
@@ -806,6 +1046,11 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       size: resolved.size,
       elements: this.elements(entry),
       document: this.document,
+      body: this.document.body,
+      documentRoot: this.document.documentElement,
+      measure: (el) => el.getBoundingClientRect(),
+      computedStyle: (el, property) =>
+        this.document.defaultView?.getComputedStyle(el).getPropertyValue(property).trim() ?? '',
       styles: entry.layout,
       data: {},
     };
@@ -944,6 +1189,12 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const ctx = entry?.modeCtx;
     if (!entry || !ctx) return null;
     const { resolved } = entry.display;
+    if (phase === 'hide') {
+      this.cancelPanelGesture(container.key);
+      this.gestureSettles.get(entry.shell)?.cancel();
+    }
+    const gesture = phase === 'hide' ? this.gestureExit.get(container.key) : undefined;
+    this.gestureExit.delete(container.key);
     const engine = this.animationEngineFor(resolved);
     if (!engine) return null;
     const { from, to } = resolved.mode.frames(ctx, phase);
@@ -962,6 +1213,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
           push: push && resolved.kind === 'body' ? `padding-${resolved.side}` : null,
         },
         options: resolved.animation[phase],
+        gesture,
       },
     };
   }
@@ -1012,9 +1264,23 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
 
   protected destroyTab(handle: unknown): void {
     const h = handle as AngularTabHandle;
-    h.view?.destroy(); // also detaches it from the ApplicationRef
     this.detach(h.panel);
+    h.view?.destroy(); // also detaches it from the ApplicationRef
     h.containerKey = null;
+  }
+
+  detachTab(handle: unknown): void | Promise<void> {
+    const h = handle as AngularTabHandle;
+    return this.afterExit(handle, () => {
+      this.deactivate(handle);
+      this.detach(h.panel);
+      h.containerKey = null;
+      h.active.sync();
+    });
+  }
+
+  initializeTab(handle: unknown): void {
+    (handle as AngularTabHandle).cd?.detectChanges();
   }
 
   protected containerOfTab(handle: unknown): string | null {

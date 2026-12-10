@@ -1,3 +1,4 @@
+import { firstValueFrom } from 'rxjs';
 import {
   ApplicationRef,
   Component,
@@ -301,7 +302,7 @@ describe('@split-window/angular', () => {
       fixture.componentInstance.showMain.set(false);
       await stable();
       expect(registry.hasContainer('main')).toBe(false);
-      await expect(ref.result).rejects.toBe('container-removed');
+      await expect(firstValueFrom(ref.result)).rejects.toBe('container-removed');
       expect(TabComponent.destroyed).toBe(1);
     });
 

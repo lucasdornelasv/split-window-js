@@ -55,7 +55,7 @@ const LAYOUTS_CODE = `<!-- push: the host grows and pushes the content -->
 }"></div>
 
 <!-- body: push instead of overlay -->
-registry.useBodyContainers({ right: { mode: 'push', size: '360px', animation: true } });`;
+registry.useBodyContainers({ right: { mode: 'push', size: '360px', animation: true, allowedModes: ['dialog'] } });`;
 
 const ENGINES_CODE = `// engines registered globally, by name; the first one is the default
 provideSplitWindows({
@@ -464,7 +464,7 @@ manager.open(NoteTabComponent, { containerKey: 'body-dialog' });`;
 
   bodyPush(): void {
     this.registry.useBodyContainers({
-      right: { mode: 'push', size: '360px', animation: true },
+      right: { mode: 'push', size: '360px', animation: true, allowedModes: ['dialog'] },
       dialog: true,
       default: 'right',
     });

@@ -9,7 +9,6 @@ import { splitAnimationEngineRegistryFactory } from './animation/split-animation
 import { SplitWindowController } from './controller/split-window-controller';
 import { AngularSplitEngine } from './engine/angular-split-engine';
 import { SplitWindowManager } from './manager/split-window-manager';
-import type { SplitModeInput } from './modes/container-mode';
 import { SplitModeResolver } from './modes/mode-resolver';
 import { SplitContainerRegistry } from './registry/split-container-registry';
 import {
@@ -82,14 +81,6 @@ function resolveLabels(factory: () => Partial<SplitWindowLabels>): Partial<Split
     throw new SplitInvalidOptionError('labels', labels, 'objeto com os textos');
   }
   return labels;
-}
-
-/**
- * Registers named modes, for libraries or feature areas. Must be in the same environment
- * injector as `provideSplitWindows()`.
- */
-export function provideSplitModes(modes: Record<string, SplitModeInput>): EnvironmentProviders {
-  return makeEnvironmentProviders([{ provide: SPLIT_WINDOW_MODES, useValue: modes, multi: true }]);
 }
 
 /**

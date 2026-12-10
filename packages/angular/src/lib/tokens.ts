@@ -13,8 +13,7 @@ export const SPLIT_WINDOW_CONFIG = new InjectionToken<SplitWindowConfig>('SPLIT_
 });
 
 /**
- * Named modes (multi provider). `provideSplitWindows({ modes })` and `provideSplitModes()`
- * add to it; a later record wins for the same name.
+ * Named modes from `provideSplitWindows({ modes })`. The registry registers them in order.
  */
 export const SPLIT_WINDOW_MODES = new InjectionToken<readonly Record<string, SplitModeInput>[]>(
   'SPLIT_WINDOW_MODES',
@@ -23,7 +22,7 @@ export const SPLIT_WINDOW_MODES = new InjectionToken<readonly Record<string, Spl
 /**
  * Body containers enabled when the registry is created, from
  * `provideSplitWindows({ bodyContainers })`: `true` is `useBodyContainers()` without
- * arguments (only `body-right`, as the default); an object is passed as is.
+ * arguments (body-right as the default plus body-dialog). An object is passed as is.
  */
 export const SPLIT_BODY_CONTAINERS = new InjectionToken<boolean | SplitBodyContainersConfig>(
   'SPLIT_BODY_CONTAINERS',

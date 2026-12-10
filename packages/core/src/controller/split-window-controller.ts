@@ -15,6 +15,8 @@ import {
   type SplitContainerView,
   type SplitDismissAllOptions,
   type SplitPanelCapacityContext,
+  type SplitPanelSize,
+  type SplitReopenOptions,
   type SplitPanelMovedEvent,
   type SplitTabMovedEvent,
   type SplitTabRejectedEvent,
@@ -67,6 +69,17 @@ export class SplitWindowController<
   private readonly closingAll = new Map<string, number>();
   private readonly removing = new Set<ContainerRecord<THost>>();
   private readonly registrySubscription: Subscription;
+  private readonly contents = new Map<
+    SplitWindowRef,
+    {
+      content: TContent;
+      options: SplitWindowOptions;
+      adapterOptions?: TAdapterOptions;
+      eager: boolean;
+      finishing?: Promise<void>;
+      destroying?: boolean;
+    }
+  >();
   private seq = 0;
   private dragging: SplitWindowRef | null = null;
   private dragCancelled = false;
@@ -147,7 +160,42 @@ export class SplitWindowController<
     options: SplitWindowOptions = {},
     adapterOptions?: TAdapterOptions,
   ): SplitWindowRef {
+    const ref = this.newRef(content, options, adapterOptions, false);
+    try {
+      ref.open();
+      return ref;
+    } catch (error) {
+      void this._destroyRef(ref);
+      throw error;
+    }
+  }
+
+  /** Creates the Content instance without choosing or occupying a Panel. */
+  create(
+    content: TContent,
+    options: SplitWindowOptions = {},
+    adapterOptions?: TAdapterOptions,
+  ): SplitWindowRef {
+    const ref = this.newRef(content, options, adapterOptions, true);
+    try {
+      ref._state.handle = this.engine.createTab(content, this.tabState(ref), ref, adapterOptions);
+      this.engine.initializeTab?.(ref._state.handle);
+      return ref;
+    } catch (error) {
+      void this._destroyRef(ref);
+      throw error;
+    }
+  }
+
+  private newRef(
+    content: TContent,
+    options: SplitWindowOptions,
+    adapterOptions: TAdapterOptions | undefined,
+    eager: boolean,
+  ): SplitWindowRef {
     validateWindowOptions(options);
+    if (options.persist && !this.engine.detachTab)
+      throw new SplitInvalidOptionError('persist', true, 'adaptador que implemente detachTab');
     const ref = new SplitWindowRef(
       this,
       {
@@ -157,6 +205,20 @@ export class SplitWindowController<
       },
       ++this.seq,
     );
+    this.contents.set(ref, { content, options: { ...options }, adapterOptions, eager });
+    return ref;
+  }
+
+  /** @internal */
+  _openRef(ref: SplitWindowRef, overrides?: SplitReopenOptions): boolean {
+    const entry = this.contents.get(ref);
+    if (!entry || entry.destroying || ref._state.status === 'closing' || ref.isOpen) return false;
+    const options = { ...entry.options, ...overrides };
+    if (overrides?.containerKey !== undefined && overrides.panelKey === undefined)
+      delete options.panelKey;
+    if (overrides?.panelKey !== undefined && overrides.containerKey === undefined)
+      delete options.containerKey;
+    validateWindowOptions(options);
     const explicit =
       options.panelKey === undefined ? undefined : this.requirePanel(options.panelKey);
     if (
@@ -202,9 +264,10 @@ export class SplitWindowController<
             const full = isFull(panel, context);
             const victim = full ? pickReplacement(panel, context) : null;
             if (full && !victim) continue;
+            const size = this.panelSizeFor(panel, options);
             if (victim) this.finalizeClose(victim, 'dismiss', 'replaced', true);
-            this.placeNewTab(ref, panel, content, adapterOptions, options);
-            return ref;
+            this.placeNewTab(ref, panel, entry.content, entry.adapterOptions, options, size);
+            return true;
           }
         } else {
           if (!this.panelAllowed(container, panelContext)) {
@@ -221,14 +284,16 @@ export class SplitWindowController<
             isFull(dormant ?? container, context)
           )
             continue;
+          const size = this.panelSizeFor(dormant ?? container, options);
           this.placeNewTab(
             ref,
             dormant ?? this.registry._createPanel(container),
-            content,
-            adapterOptions,
+            entry.content,
+            entry.adapterOptions,
             options,
+            size,
           );
-          return ref;
+          return true;
         }
       }
 
@@ -239,8 +304,10 @@ export class SplitWindowController<
         : resolveReject(rejectedPanel, context, fallback);
       if (decision.action === 'cancel') {
         this.tabRejectedSubject.next({ context, resolution: 'cancel' });
-        ref._markRejected();
-        return ref;
+        const retry = entry.eager || ref._state.persist;
+        if (!retry) this.contents.delete(ref);
+        ref._markRejected(retry);
+        return false;
       }
       if (decision.action === 'throw' || explicit) {
         this.tabRejectedSubject.next({ context, resolution: 'throw' });
@@ -313,13 +380,39 @@ export class SplitWindowController<
     throw new SplitContainerNotFoundError(key, this.registry.getContainerKeys());
   }
 
+  private panelSizeFor(
+    record: ContainerRecord<THost>,
+    options: SplitWindowOptions,
+  ): SplitPanelSize | undefined {
+    const requested = options.panel?.size;
+    if (requested === undefined) return undefined;
+    const sizes = record.options.panel?.sizes ?? {};
+    if (typeof requested === 'string') {
+      if (!Object.hasOwn(sizes, requested))
+        throw new SplitInvalidOptionError('panel.size', requested, 'preset do Container');
+      return { ...sizes[requested] };
+    }
+    const defaultSize = record.options.panel?.defaultSize;
+    return {
+      ...(record.panelSize ?? (typeof defaultSize === 'string' ? sizes[defaultSize] : defaultSize)),
+      ...requested,
+    };
+  }
+
   private placeNewTab(
     ref: SplitWindowRef,
     record: ContainerRecord<THost>,
     content: TContent,
     adapterOptions: TAdapterOptions | undefined,
     options: SplitWindowOptions,
+    size?: SplitPanelSize,
   ): void {
+    const previousSize = record.panelSize;
+    const previousStatus = ref._state.status;
+    if (size !== undefined) {
+      record.panelSize = size;
+      record.panelRevision++;
+    }
     const stack = this.ensureStack(record);
     const wasEmpty = stack.size === 0;
     const state = ref._state;
@@ -329,19 +422,31 @@ export class SplitWindowController<
     const index = stack.insert(ref);
     try {
       this.ensureMounted(record);
-      state.handle = this.engine.createTab(content, this.tabState(ref), ref, adapterOptions);
+      state.handle ??= this.engine.createTab(content, this.tabState(ref), ref, adapterOptions);
       this.engine.attach(state.handle, record, index);
     } catch (error) {
       stack.remove(ref);
       stack.numbering.release(state.groupKey, state.title, state.ordinal);
       state.containerKey = null;
       state.panelKey = null;
-      state.status = 'closed';
+      state.status = previousStatus;
+      if (size !== undefined) {
+        record.panelSize = previousSize;
+        record.panelRevision++;
+      }
       if (wasEmpty && !record.open) this.releasePanel(record);
       throw error;
     }
+    ref._beginOpen();
     this.openContainer(record);
-    if ((options.activate ?? this.config.activate) || wasEmpty) this.activateRef(ref);
+    if (ref.isOpen)
+      ref._emitAttachment('attached', {
+        containerKey: record.containerKey,
+        panelKey: record.panelKey!,
+        reason: 'open',
+      });
+    if (ref.isOpen && ((options.activate ?? this.config.activate) || wasEmpty))
+      this.activateRef(ref);
     this.emitChange(record.key);
   }
 
@@ -559,9 +664,75 @@ export class SplitWindowController<
     return (this.closingAll.get(containerKey) ?? 0) > 0;
   }
 
+  /** @internal Checks all guards before closing any Content for a Panel gesture. */
+  async dismissPanelByGesture(panelKey: string, onAccepted: () => void): Promise<boolean> {
+    const panel = this.registry._panel(panelKey);
+    if (!panel?.open || this.isClosingAll(panel.key)) return false;
+    const snapshot = [...(panel.stack?.tabs ?? [])];
+    if (!snapshot.length || snapshot.some((ref) => !ref.closable || ref._state.closing))
+      return false;
+    this.closingAll.set(panel.key, 1);
+    this.emitChange(panel.key);
+    try {
+      for (const ref of snapshot) {
+        const guard = ref._state.canClose;
+        if (
+          guard &&
+          !(await evaluateGuard(guard, { ref, trigger: 'gesture', reason: 'gesture' }))
+        ) {
+          ref._emitClosePrevented('gesture', 'gesture');
+          return false;
+        }
+      }
+      const tabs = panel.stack?.tabs;
+      if (
+        !panel.open ||
+        tabs?.length !== snapshot.length ||
+        !snapshot.every((ref, index) => ref.isOpen && ref.closable && tabs[index] === ref)
+      )
+        return false;
+      onAccepted();
+      this.closeContainer(panel);
+      for (const ref of snapshot) this.finalizeClose(ref, 'dismiss', 'gesture', true);
+      return true;
+    } finally {
+      this.closingAll.delete(panel.key);
+      this.emitChange(panel.key);
+    }
+  }
+
+  /** @internal Commits the selected stop on the axis handled by the gesture. */
+  snapPanel(panelKey: string, axis: 'width' | 'height', size: number): boolean {
+    const panel = this.registry._panel(panelKey);
+    if (!panel?.open || !Number.isFinite(size) || size <= 0) return false;
+    const current = this.registry.modeResolver.resolve(panel);
+    panel.panelSize = { width: current.width, height: current.height, [axis]: size };
+    panel.panelRevision++;
+    this.emitChange(panel.key);
+    return true;
+  }
+
+  /** @internal */
+  async _destroyRef(ref: SplitWindowRef): Promise<void> {
+    const entry = this.contents.get(ref);
+    if (!entry) return;
+    entry.destroying = true;
+    if (ref.isOpen) this.finalizeClose(ref, 'destroy', undefined);
+    if (entry.finishing) await entry.finishing;
+    if (this.contents.get(ref) !== entry) return;
+    this.contents.delete(ref);
+    if (ref._state.handle !== undefined) {
+      const handle = ref._state.handle;
+      ref._state.handle = undefined;
+      const operation = this.engine.destroy(handle);
+      if (isPromiseLike(operation)) await operation;
+    }
+    ref._destroy();
+  }
+
   private finalizeClose(
     ref: SplitWindowRef,
-    kind: 'close' | 'dismiss',
+    kind: 'close' | 'dismiss' | 'destroy',
     value: any,
     replacing = false,
   ): void {
@@ -569,17 +740,24 @@ export class SplitWindowController<
     const state = ref._state;
     const record = this.panelOf(ref);
     const stack = record?.stack;
+    const entry = this.contents.get(ref)!;
+    const retain = state.persist && kind !== 'destroy';
+    const attachment = record?.panelKey
+      ? { containerKey: record.containerKey, panelKey: record.panelKey, reason: kind }
+      : undefined;
     let neighbor: SplitWindowRef | null = null;
     if (record && stack) {
       const { index, wasActive } = stack.remove(ref);
       stack.numbering.release(state.groupKey, state.title, state.ordinal);
       if (wasActive) neighbor = stack.neighborOf(index);
     }
-    ref._settle(kind, value); // closed/dismissed: before destroying
+    const handle = state.handle;
+    let finishLifetime!: () => void;
+    entry.finishing = new Promise<void>((resolve) => {
+      finishLifetime = resolve;
+    });
+    ref._settle(kind, value);
     if (neighbor) this.activateRef(neighbor);
-    // The last tab of a `closeWhenEmpty` container: hide the container first, so an animated
-    // engine keeps the tab visible while the container leaves and destroys it at the end.
-    // Checked after `_settle`: a `closed` handler may have opened another tab here.
     if (
       record &&
       stack &&
@@ -590,14 +768,21 @@ export class SplitWindowController<
     ) {
       this.closeContainer(record);
     }
-    const handle = state.handle;
-    state.handle = undefined;
-    const destroyed = this.engine.destroy(handle);
-    if (isPromiseLike(destroyed)) {
-      const finish = () => ref._finish(); // hidden: after destroying
-      destroyed.then(finish, finish);
-    } else {
-      ref._finish(); // hidden: after destroying
+    if (!retain) state.handle = undefined;
+    const finish = () => {
+      entry.finishing = undefined;
+      if (!retain) this.contents.delete(ref);
+      if (attachment) ref._emitAttachment('detached', attachment);
+      ref._finish(retain);
+      finishLifetime();
+    };
+    try {
+      const operation = retain ? this.engine.detachTab!(handle) : this.engine.destroy(handle);
+      if (isPromiseLike(operation)) void Promise.resolve(operation).then(finish, finish);
+      else finish();
+    } catch (error) {
+      finish();
+      throw error;
     }
     if (record && stack) this.emitChange(record.key);
   }
@@ -625,10 +810,7 @@ export class SplitWindowController<
         return false;
       }
     }
-    const canMove = ref._state.canMove;
-    if (canMove && !canMove(this.moveGuardTarget(target, targetKey, index))) {
-      return false;
-    }
+    if (!this.canMoveContent(ref, target, targetKey, index)) return false;
     if (target === this.panelOf(ref)) return true;
     const ctx = this.moveContext(target, ref);
     return (
@@ -675,10 +857,7 @@ export class SplitWindowController<
       const expanded = this.getExpandedContainer();
       if (expanded !== null && (from.key !== expanded || target.key !== expanded)) return false;
     }
-    const canMove = ref._state.canMove;
-    if (canMove && !canMove(this.moveGuardTarget(target, targetKey, index))) {
-      return false;
-    }
+    if (!this.canMoveContent(ref, target, targetKey, index)) return false;
 
     const fromStack = from.stack;
     const fromIndex = fromStack.indexOf(ref);
@@ -729,6 +908,16 @@ export class SplitWindowController<
     state.panelKey = target.panelKey ?? null;
     this.engine.move(state.handle, target, toIndex);
     this.openContainer(target);
+    ref._emitAttachment('detached', {
+      containerKey: from.containerKey,
+      panelKey: from.panelKey!,
+      reason: 'move',
+    });
+    ref._emitAttachment('attached', {
+      containerKey: target.containerKey,
+      panelKey: target.panelKey!,
+      reason: 'move',
+    });
 
     if (wasActive) {
       const neighbor = fromStack.neighborOf(removedAt);
@@ -777,6 +966,75 @@ export class SplitWindowController<
       .map((record) => ({ key: record.key, container: record }));
   }
 
+  private canMoveContent(
+    ref: SplitWindowRef,
+    target: ContainerRecord<THost>,
+    key: string,
+    index?: number,
+  ): boolean {
+    const from = this.panelOf(ref);
+    if (!from || from.options.canMoveContent === false || target.options.canMoveContent === false)
+      return false;
+    return this.allowsMove(ref, this.moveGuardTarget(target, key, index), from === target);
+  }
+
+  private allowsMove(
+    ref: SplitWindowRef,
+    target: { containerKey: string; panelKey?: string; index?: number },
+    samePanel: boolean,
+  ): boolean {
+    const policy = ref._state.canMove;
+    if (typeof policy === 'function') return policy(target);
+    if (policy === 'same-panel') return samePanel;
+    if (policy === 'same-container') return ref.containerKey === target.containerKey;
+    return policy !== false;
+  }
+
+  /** Whether an interactive drag can start for this Content. */
+  canDragContent(ref: SplitWindowRef): boolean {
+    const panel = this.panelOf(ref);
+    if (!panel || panel.options.canMoveContent === false || ref._state.canMove === false)
+      return false;
+    return ref._state.canMove !== 'same-panel' || (panel.stack?.size ?? 0) > 1;
+  }
+
+  /** The presentation choices configured for the Panel's registration. */
+  getPanelModes(panelKey: string): { key: string | null; name: string; selected: boolean }[] {
+    const panel = this.registry._panel(panelKey);
+    const registration = panel?.registration;
+    if (!panel?.open || !registration) return [];
+    const options = this.registry
+      ._modeChoices(registration)
+      .filter((choice) => choice.mode !== registration.options.mode);
+    if (!options.length) return [];
+    return [
+      { key: null, name: 'Padrão do Container', selected: panel.panelModeKey === null },
+      ...options.map(({ key, name }) => ({ key, name, selected: panel.panelModeKey === key })),
+    ];
+  }
+
+  /** Changes the presentation of an open Panel in its existing Container. */
+  setPanelMode(panelKey: string, modeKey: string | null): boolean {
+    const panel = this.requirePanel(panelKey);
+    if (
+      !panel.open ||
+      panel.closingPanel ||
+      this.isClosingAll(panel.key) ||
+      modeKey === panel.panelModeKey
+    )
+      return false;
+    const choice =
+      modeKey === null
+        ? undefined
+        : this.registry._modeChoices(panel.registration!).find(({ key }) => key === modeKey);
+    if (modeKey !== null && !choice) return false;
+    panel.panelMode = choice?.mode;
+    panel.panelModeKey = modeKey;
+    panel.panelRevision++;
+    this.emitChange(panel.key);
+    return true;
+  }
+
   private moveGuardTarget(target: ContainerRecord<THost>, key: string, index?: number) {
     return {
       containerKey: target.containerKey,
@@ -814,6 +1072,9 @@ export class SplitWindowController<
     const from = panel.containerKey;
     if (panel.expanded) this.setExpanded(panel, false);
     panel.transferTo(target);
+    panel.panelMode = undefined;
+    panel.panelModeKey = null;
+    panel.panelRevision++;
     const tabs = panel.stack?.tabs ?? [];
     tabs.forEach((ref) => {
       ref._state.containerKey = target.key;
@@ -837,18 +1098,16 @@ export class SplitWindowController<
       !panel.open ||
       panel.closingPanel ||
       panel.registration === target ||
+      panel.options.canMovePanel === false ||
+      target.options.canMovePanel === false ||
       this.isClosingAll(panel.key)
     )
       return false;
     const context = this.panelContext(target, { containerKey: target.key }, panel);
     return (
       this.panelAllowed(target, context) &&
-      (panel.stack?.tabs.every(
-        (ref) =>
-          ref._state.canMove?.({
-            containerKey: target.key,
-            panelKey: panel.panelKey,
-          }) ?? true,
+      (panel.stack?.tabs.every((ref) =>
+        this.allowsMove(ref, { containerKey: target.key, panelKey: panel.panelKey }, false),
       ) ??
         true)
     );
@@ -881,6 +1140,7 @@ export class SplitWindowController<
   /** Completes the observables and stops listening to the registry. */
   destroy(): void {
     this.registrySubscription.unsubscribe();
+    for (const ref of this.contents.keys()) void this._destroyRef(ref);
     this.engine.disconnect?.();
     this.changesSubject.complete();
     this.tabMovedSubject.complete();
@@ -919,7 +1179,17 @@ export class SplitWindowController<
       case 'updated': {
         const panels = this.registry._panels(record.key);
         if (!panels.some((panel) => panel.mounted)) this.engine.prepareContainer?.(record);
-        for (const panel of panels) this.emitChange(panel.key);
+        for (const panel of panels) {
+          if (panel.panelModeKey !== null) {
+            const choice = this.registry
+              ._modeChoices(record)
+              .find(({ key }) => key === panel.panelModeKey);
+            panel.panelMode = choice?.mode;
+            panel.panelModeKey = choice?.key ?? null;
+            panel.panelRevision++;
+          }
+          this.emitChange(panel.key);
+        }
         if (!panels.some((panel) => panel.key === record.key)) this.emitChange(record.key);
         break;
       }
@@ -1024,7 +1294,7 @@ export class SplitWindowController<
       groupKey: ref.groupKey,
       ordinal: ref.ordinal,
       closable: ref.closable,
-      containerKey: ref.containerKey!,
+      containerKey: ref.containerKey,
       panelKey: ref.panelKey ?? undefined,
     };
   }

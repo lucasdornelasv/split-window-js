@@ -38,6 +38,10 @@ export class SplitWindowManager {
     return this.controller.movePanel(panelKey, containerKey);
   }
 
+  setPanelMode(panelKey: string, modeKey: string | null): boolean {
+    return this.controller.setPanelMode(panelKey, modeKey);
+  }
+
   /** Any reorder or container change of any tab. */
   readonly tabMoved: Observable<SplitTabMovedEvent> = this.controller.tabMoved;
 
@@ -62,6 +66,15 @@ export class SplitWindowManager {
   open<T = any>(content: SplitContent<T>, options: SplitWindowOptions = {}): SplitWindowRef<T> {
     const { inputs, injector, ...coreOptions } = options ?? {};
     return this.controller.open(content as SplitContent, coreOptions, {
+      inputs,
+      injector,
+    }) as SplitWindowRef<T>;
+  }
+
+  /** Creates the Content in memory so it can be opened later through its ref. */
+  create<T = any>(content: SplitContent<T>, options: SplitWindowOptions = {}): SplitWindowRef<T> {
+    const { inputs, injector, ...coreOptions } = options ?? {};
+    return this.controller.create(content as SplitContent, coreOptions, {
       inputs,
       injector,
     }) as SplitWindowRef<T>;

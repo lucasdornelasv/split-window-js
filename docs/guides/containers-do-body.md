@@ -6,7 +6,7 @@ Nenhum lado vem habilitado. `useBodyContainers()` sem argumentos equivale a `{ r
 
 Também dá para ligar direto no provide, sem `provideAppInitializer`: `provideSplitWindows({ bodyContainers: true })` equivale a `useBodyContainers()`, e um objeto é repassado como está. Os padrões de `containerDefaults.body` valem nas duas formas. O modo pode sobrescrevê-los. `useBodyContainers().defaults` e as opções do lado têm prioridade sobre o modo.
 
-`body-dialog` usa um diálogo na viewport por padrão e aparece entre os destinos do menu do Painel.
+`body-dialog` usa um diálogo centralizado na viewport por padrão. Para um Painel em `body-right` assumir essa apresentação, inclua `dialog` em `allowedModes` do lado direito.
 
 Com `mode: 'dialog'`, a chave continua identificando o container, e `position.horizontal` e `position.vertical` definem a posição. Nesse layout, `size` define a largura e `backdrop` controla o fundo e a interação fora do painel. Veja [Dialog](modos-e-animacao.md#dialog).
 

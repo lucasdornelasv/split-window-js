@@ -38,6 +38,54 @@ class CompactPushMode extends PushSplitContainerMode {
 
 As classes de todas as camadas se somam. As propriedades de `position` podem ser sobrescritas individualmente, e a animação segue as regras de composição por fase descritas abaixo.
 
+As classes de modo e o registro de modos fazem parte de `@split-window/core`. O Angular continua exportando as classes e fornece a injeção de dependências. `provideSplitWindows({ modes })` chama `registry.registerMode()` antes de configurar os Containers do body. Use o mesmo método para registrar modos em runtime.
+
+```ts
+registry.registerMode(
+  'dialogo-amplo',
+  { extends: 'dialog', size: '80vw' },
+  { name: 'Diálogo amplo' },
+);
+registry.registerContainer('detalhes', host, { mode: 'dialogo-amplo' });
+```
+
+`registry.getModeName('dialogo-amplo')` retorna o nome de exibição. Se ele for omitido, retorna a chave. Registrar novamente uma chave customizada substitui sua definição para registros e reconfigurações posteriores de Containers. As chaves `inline`, `push`, `overlay` e `dialog` são reservadas.
+
+## Modos disponíveis no Painel
+
+O menu de três pontos muda o modo de apresentação do Painel. A chave do Container, a chave do Painel e as instâncias dos Contents são preservadas. Cada opção pode ser um modo registrado pelo nome ou uma definição local com `key`, `name` e `mode`.
+
+```ts
+registry.useBodyContainers({
+  right: {
+    mode: 'push',
+    allowedModes: [
+      'dialogo-amplo',
+      { key: 'lateral', name: 'Sobre a página', mode: { extends: 'overlay', size: '30rem' } },
+    ],
+  },
+});
+```
+
+O menu inclui **Padrão do Container**. `manager.setPanelMode(panelKey, modeKey)` escolhe uma opção por código. Passe `null` para voltar ao padrão. As regras de abas e empilhamento continuam vindo do Container.
+
+## Gestos nas bordas
+
+`gestures.dismiss: true` ativa a alça de recolhimento para `push`, `overlay` e diálogos ancorados em uma borda. O arraste acompanha o dedo ou o mouse. Ao soltar, o Painel recolhe com a animação de saída configurada ou volta à posição quando o gesto é curto ou um Content recusa o fechamento. As setas do teclado também operam a alça.
+
+```ts
+registry.useBodyContainers({
+  bottom: {
+    mode: 'overlay',
+    size: '55vh',
+    gestures: { dismiss: true, snapPoints: ['25vh', '55vh', '85vh'] },
+    animation: { show: 'slide', hide: 'slide' },
+  },
+});
+```
+
+Os pontos de parada são opcionais e aceitam pixels, `vw`, `vh` e porcentagens da área de referência. Em um Painel com pontos de parada, o arraste muda o tamanho antes de iniciar o recolhimento. `gestures: false` desativa uma configuração herdada.
+
 ## Padrões de comportamento por modo
 
 As opções seguem esta ordem de precedência, da menor para a maior: `containerDefaults`, padrões por tipo (`custom` ou `body`), modo, opções do container. Para o body, `useBodyContainers().defaults` e as opções do lado são as opções locais, com prioridade para o lado.

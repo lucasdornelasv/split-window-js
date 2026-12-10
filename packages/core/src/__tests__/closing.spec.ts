@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Subject, of, throwError, EMPTY } from 'rxjs';
+import { firstValueFrom, Subject, of, throwError, EMPTY } from 'rxjs';
 import type { SplitCloseContext } from '../model/types.js';
 import { deferred, flush, host, setup } from './helpers.js';
 
@@ -16,9 +16,9 @@ describe('close and dismiss', () => {
     const a = open();
     const b = open();
     expect(await a.close('ok')).toBe(true);
-    await expect(a.result).resolves.toBe('ok');
+    await expect(firstValueFrom(a.result)).resolves.toBe('ok');
     expect(await b.dismiss('nope')).toBe(true);
-    await expect(b.result).rejects.toBe('nope');
+    await expect(firstValueFrom(b.result)).rejects.toBe('nope');
   });
 
   it('emits closed/dismissed before destroy and hidden after, then completes', async () => {
@@ -153,7 +153,7 @@ describe('close and dismiss', () => {
     const guard = vi.fn(() => false);
     const ref = open({ canClose: guard });
     registry.unregisterContainer('a');
-    await expect(ref.result).rejects.toBe('container-removed');
+    await expect(firstValueFrom(ref.result)).rejects.toBe('container-removed');
     expect(guard).not.toHaveBeenCalled();
     expect(engine.containers.get('a')!.mounted).toBe(false);
     expect(registry.getDefaultContainer()).toBeNull(); // no container left
@@ -246,7 +246,7 @@ describe('canClose', () => {
     d.resolve(true);
     expect(await p1).toBe(true);
     expect(guard).toHaveBeenCalledTimes(1);
-    await expect(ref.result).resolves.toBeUndefined();
+    await expect(firstValueFrom(ref.result)).resolves.toBeUndefined();
   });
 
   it('force skips the guard, even while a check runs', async () => {
@@ -256,7 +256,7 @@ describe('canClose', () => {
     const ref = open({ canClose: guard });
     const pending = ref.close('a');
     expect(await ref.dismiss('forced', { force: true })).toBe(true);
-    await expect(ref.result).rejects.toBe('forced');
+    await expect(firstValueFrom(ref.result)).rejects.toBe('forced');
     d.resolve(false);
     expect(await pending).toBe(true);
     const other = open({ canClose: guard });
@@ -313,7 +313,7 @@ describe('dismissAll', () => {
     expect(result.kept).toEqual([pinned, refuses]);
     expect(late.isOpen).toBe(true);
     expect(controller.isClosingAll('a')).toBe(false);
-    await expect(plain.result).rejects.toBe('all');
+    await expect(firstValueFrom(plain.result)).rejects.toBe('all');
   });
 
   it('with force closes without guards but still skips closable:false', async () => {

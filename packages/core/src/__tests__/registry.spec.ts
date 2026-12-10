@@ -86,7 +86,7 @@ describe('SplitContainerRegistry', () => {
     expect(() => r.registerContainer('a', host(), { size: ' ' })).toThrow(/size/);
     expect(() => r.registerContainer('a', host(), { pushTarget: '' })).toThrow(/pushTarget/);
     expect(() => r.registerContainer('a', host(), { mode: '' })).toThrow(/mode/);
-    expect(() => r.registerContainer('a', host(), { mode: 5 })).toThrow(/mode/);
+    expect(() => r.registerContainer('a', host(), { mode: 5 as never })).toThrow(/mode/);
     expect(() => r.registerContainer('a', host(), { animation: 0 })).toThrow(/animation/);
     expect(() => r.useBodyContainers({ right: { side: 'left' } as never })).toThrow(/right.side/);
     expect(() => r.useBodyContainers({ defaults: { side: 'left' } as never, right: true })).toThrow(
@@ -264,7 +264,7 @@ describe('SplitContainerRegistry', () => {
       const onLeft = open({ containerKey: 'body-left' });
       const onRight = open();
       const reasons: unknown[] = [];
-      onLeft.result.catch((r) => reasons.push(r));
+      onLeft.result.subscribe({ error: (r) => reasons.push(r) });
       registry.useBodyContainers({ right: { maxTabs: 1 } });
       await Promise.resolve();
       expect(onLeft.isOpen).toBe(false);

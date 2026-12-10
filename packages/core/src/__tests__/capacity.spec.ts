@@ -1,3 +1,4 @@
+import { firstValueFrom } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 import {
   SplitContainerFullError,
@@ -54,7 +55,7 @@ describe('onFull', () => {
     const t1 = open({ containerKey: 'a', title: '1' });
     open({ containerKey: 'a', title: '2' });
     const reasons: unknown[] = [];
-    t1.result.catch((r) => reasons.push(r));
+    t1.result.subscribe({ error: (r) => reasons.push(r) });
     open({ containerKey: 'a', title: '3' });
     await Promise.resolve();
     expect(labels('a')).toEqual(['2', '3']);
@@ -179,7 +180,7 @@ describe('onReject', () => {
     expect(ref.rejected).toBe(true);
     expect(ref.isOpen).toBe(false);
     expect(ref.containerKey).toBeNull();
-    await expect(ref.result).rejects.toBe('container-full');
+    await expect(firstValueFrom(ref.result)).rejects.toBe('container-full');
     expect(engine.callsOf('createTab')).toHaveLength(0);
     expect(events[0]!.resolution).toBe('cancel');
     expect(await ref.close()).toBe(false);

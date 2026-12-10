@@ -21,7 +21,7 @@ Durante um arraste, todo container que pode receber a aba vira uma zona de soltu
 manager.open(NoteTabComponent, {
   containerKey: 'origem',
   title: 'Presa',
-  canMove: (target) => target.containerKey === 'origem',
+  canMove: 'same-container',
 });
 
 // programmatic move: same method as the drag
@@ -29,6 +29,18 @@ ref.moveTo('destino', 0);
 
 manager.tabMoved.subscribe((e) => console.log(e.type, e.fromKey, '->', e.toKey));
 ```
+
+## Controle de movimentação
+
+| `canMove`          | Permissão do Content                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| `false`            | Desativa drag, reordenação e transferência.                                                         |
+| `'same-panel'`     | Permite reordenar dentro do Painel.                                                                 |
+| `'same-container'` | Permite mover entre Painéis do mesmo Container.                                                     |
+| `'any-container'`  | Permite mover entre Containers, sujeito à capacidade do destino. É o padrão.                        |
+| Função             | Decide a partir da chave do Container, da chave do Painel e do índice de destino quando disponível. |
+
+Em `splitContainerOptions` ou no registro, `canMoveContent: false` desativa a movimentação de Contents e oculta a alça de arraste quando a barra de abas está escondida. `canMovePanel: false` bloqueia transferências de Painéis por `manager.movePanel()`. As opções de apresentação continuam configuradas por `allowedModes`.
 
 ## Regras
 

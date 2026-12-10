@@ -757,6 +757,8 @@ Resumo das fases. O plano detalhado, com a estrutura do repositório e as tarefa
 7. **Exemplos e documentação:** telas do app de demonstração, playground, guias, referência da API e testes end-to-end de cada tela. Cada fase anterior já adiciona a tela do seu tema; esta fase completa o que faltar.
 8. **Acabamento:** acessibilidade (roles `tablist`/`tab`/`tabpanel`, foco), atalhos de teclado e primeira publicação dos dois pacotes no npm.
 
+A evolução aprovada para o menu do Painel está na seção [Troca de modo do Painel](#troca-de-modo-do-painel).
+
 ## Decisões em aberto e riscos
 
 As escolhas marcadas como *provisória* foram adotadas para a implementação começar e podem ser revistas.
@@ -1014,6 +1016,48 @@ Testes:
 
 **Pronto quando:** os dois pacotes estão publicados, e o app novo funciona seguindo só o README.
 
+## Troca de modo do Painel
+
+O menu de três pontos passa a trocar o modo do Painel aberto. A troca preserva a `panelKey`, o Container de origem, as abas e as instâncias de seus Contents. `manager.movePanel(panelKey, containerKey)` continua disponível para transferir o Painel por código.
+
+### API planejada
+
+O registry do core oferece `registerMode(key, mode, { name })` para registrar modos em runtime. `provideSplitWindows({ modes })` chama esse método na inicialização do registry, antes de configurar os Containers do body. O campo `mode` do Container continua aceitando nomes, definições locais e herança via `extends`.
+
+`allowedModes` lista as alternativas disponíveis no menu. Cada item pode ser um nome de modo ou um objeto com `key`, `name` de exibição e a definição completa em `mode`. A mesma configuração vale para o registro programático e o input `[splitContainerOptions]` da diretiva.
+
+```ts
+registry.registerMode(
+  'dialogo-amplo',
+  { extends: 'dialog', size: '80vw' },
+  { name: 'Diálogo amplo' },
+);
+
+const containerOptions = {
+  mode: 'push',
+  allowedModes: [
+    'overlay',
+    'dialogo-amplo',
+    {
+      key: 'dialogo-inferior',
+      name: 'Diálogo inferior',
+      mode: {
+        extends: 'dialogo-amplo',
+        position: { vertical: 'bottom' },
+      },
+    },
+  ],
+} satisfies SplitContainerOptions;
+```
+
+### Execução
+
+1. Reutilizar o resolvedor de modos para validar nomes, cadeias de `extends` e layouts permitidos no Container. Containers do body aceitam `push`, `overlay` e `dialog`. `body-dialog` aceita variantes do layout `dialog`.
+2. Guardar a seleção de modo no Painel. Preservar a política de abas daquele Painel e as regras de pilha do Container. Um Painel com várias abas conserva sua barra ao trocar para `dialog`.
+3. Resolver a apresentação na ordem padrões globais, modo selecionado, opções explícitas do Container e tamanho configurado no Painel. Reaplicar o layout, o backdrop, o bloqueio de rolagem e o foco no Painel aberto.
+4. Mostrar os modos permitidos pelo nome de exibição, indicar o modo atual e oferecer **Padrão do Container** para voltar ao modo inicial. Ocultar os três pontos quando nenhuma alternativa estiver configurada.
+5. Atualizar o playground e a documentação. Cobrir registro em runtime, herança e validação, troca entre `push` e `dialog` com várias abas, preservação da instância e independência entre Painéis da mesma pilha.
+
 ## Critérios de pronto de toda fase
 
 - Os testes da fase passam no CI, nos três navegadores quando há testes end-to-end.
@@ -1031,3 +1075,12 @@ Testes:
 | 5 | Backdrop padrão dos containers do body e tamanho padrão do painel flutuante (provisórias adotadas) |
 | 8 | Mover entre containers pelo teclado |
 | Depois da v1 | Persistência das abas entre recarregamentos |
+
+
+### Ciclo do Content, tamanho e gestos do Painel
+
+- `create()` inicializa o Content. A ref abre pelo fluxo de admissão comum. `persist` remove o Content do Painel ao fechar e preserva a instância em memória para a próxima abertura.
+- `result` e `asRequest()` acompanham uma abertura. `attached`, `detached` e `destroyed` acompanham o vínculo com o Painel e a vida da instância.
+- `canMove` controla a movimentação do Content. `canMovePanel` e `canMoveContent` ficam nas opções do Container, inclusive na diretiva.
+- `panel.sizes` e `panel.defaultSize` configuram o tamanho inicial. `panel.size` seleciona um preset ou dimensões na abertura e atualiza o Painel que recebe o Content.
+- `gestures.dismiss` e `gestures.snapPoints` configuram o recolhimento e as paradas de um Painel ancorado. O recolhimento respeita os guards e continua com a animação de saída.

@@ -19,9 +19,16 @@ import {
   type SplitTabsOptions,
   type SplitStackOptions,
   type SplitContainerOptions,
+  type SplitPanelSize,
 } from '../model/types.js';
 import { validateContainerKey, validateContainerOptions } from '../model/validation.js';
 import { SplitContainerStack } from '../stack/split-container-stack.js';
+import { SplitModeResolver } from '../modes/mode-resolver.js';
+import {
+  mergeModeSettings,
+  pickModeSettings,
+  type SplitModeInput,
+} from '../modes/container-mode.js';
 
 const BODY_PLACEMENTS: readonly SplitBodyPlacement[] = [...SPLIT_BODY_SIDES, 'dialog'];
 
@@ -57,6 +64,10 @@ export class ContainerRecord<THost = unknown> implements ContainerState<THost> {
   closingPanel = false;
   /** @internal */
   retireWhenClosed = false;
+  panelModeKey: string | null = null;
+  panelMode?: SplitModeInput;
+  panelSize?: SplitPanelSize;
+  panelRevision = 0;
   private retainedTabs?: SplitTabsOptions;
 
   get containerKey(): string {
@@ -138,6 +149,69 @@ export class SplitContainerRegistry<THost = unknown> {
 
   /** @internal */
   readonly _events = new Subject<RegistryEvent<THost>>();
+
+  constructor(readonly modeResolver = new SplitModeResolver()) {}
+
+  /** Registers or replaces a custom mode in the catalog shared by this registry. */
+  registerMode(key: string, mode: SplitModeInput, options?: { name?: string }): void {
+    this.modeResolver.registerMode(key, mode, options?.name);
+  }
+
+  /** Display name of a mode, by default its key. */
+  getModeName(key: string): string | undefined {
+    return this.modeResolver.getModeName(key);
+  }
+
+  /** @internal */
+  _modeChoices(registration: ContainerRecord<THost>) {
+    return (registration.options.allowedModes ?? []).map((item) =>
+      typeof item === 'string'
+        ? { key: item, name: this.getModeName(item) ?? item, mode: item as SplitModeInput }
+        : { ...item, name: item.name ?? item.key },
+    );
+  }
+
+  protected validatePanelDefaults(
+    key: string,
+    kind: 'custom' | 'body',
+    side: SplitBodySide | null,
+    options: AnyContainerOptions<THost>,
+  ): void {
+    const size = options.panel?.defaultSize;
+    if (typeof size === 'string' && !Object.hasOwn(options.panel?.sizes ?? {}, size))
+      throw new SplitInvalidOptionError(
+        'panel.defaultSize',
+        size,
+        'nome de um preset do Container',
+      );
+    const keys = new Set<string>();
+    for (const item of options.allowedModes ?? []) {
+      if (typeof item !== 'string' && (!item || typeof item !== 'object' || !item.mode))
+        throw new SplitInvalidOptionError('allowedModes', item, 'nome ou definição de modo');
+      const modeKey = typeof item === 'string' ? item : item.key;
+      validateContainerKey(modeKey, 'allowedModes.key');
+      if (keys.has(modeKey))
+        throw new SplitInvalidOptionError('allowedModes.key', modeKey, 'chave única');
+      keys.add(modeKey);
+      if (
+        typeof item !== 'string' &&
+        item.name !== undefined &&
+        (typeof item.name !== 'string' || !item.name.trim())
+      )
+        throw new SplitInvalidOptionError('allowedModes.name', item.name, 'texto não vazio');
+      const { mode } = this.modeResolver.select({
+        key,
+        kind,
+        side,
+        options: {
+          ...options,
+          mode: typeof item === 'string' ? item : item.mode,
+        },
+      });
+      if (key === 'body-dialog' && mode.layout !== 'dialog')
+        throw new SplitInvalidOptionError('allowedModes', item, 'modo com layout dialog');
+    }
+  }
 
   /** Registers a container on a host. Throws for reserved, duplicate or invalid keys. */
   registerContainer(key: string, host: THost, options?: SplitContainerOptions<THost>): void {
@@ -258,12 +332,30 @@ export class SplitContainerRegistry<THost = unknown> {
 
   /** Lets adapters resolve defaults on the final options before publishing a record. */
   protected configureOptions(
-    _key: string,
+    key: string,
     kind: 'custom' | 'body',
-    _side: SplitBodySide | null,
+    side: SplitBodySide | null,
     options: AnyContainerOptions<THost>,
   ): AnyContainerOptions<THost> {
-    return kind === 'body' ? { closeWhenEmpty: true, ...options } : options;
+    const selected = this.modeResolver.select({ key, kind, side, options: { ...options } });
+    const dialog = selected.mode.layout === 'dialog';
+    if (key === 'body-dialog' && !dialog)
+      throw new SplitInvalidOptionError('dialog.mode', options.mode, 'modo com layout dialog');
+    const { closeWhenEmpty, ...settings } = mergeModeSettings(
+      dialog ? { tabs: { enabled: false }, stack: { enabled: true } } : {},
+      selected.settings,
+      pickModeSettings(options),
+    );
+    const configured = {
+      ...options,
+      ...settings,
+      ...(kind === 'body' && { closeWhenEmpty: true }),
+      ...(closeWhenEmpty !== undefined && { closeWhenEmpty }),
+    };
+    this.modeResolver.remember(configured, selected, options);
+    validateContainerOptions(configured, '', kind);
+    this.validatePanelDefaults(key, kind, side, configured);
+    return configured;
   }
 
   /**
