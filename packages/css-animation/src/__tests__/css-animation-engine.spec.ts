@@ -6,6 +6,7 @@ import type {
   SplitEasingInput,
 } from '@split-window/core';
 import {
+  animateTest,
   splitAnimationEngineScenarios,
   type SplitAnimationContractPreset,
   type SplitAnimationEngineDriver,
@@ -201,7 +202,7 @@ const cssDriver: SplitAnimationEngineDriver<HTMLElement> = {
     }
     let result: Promise<void> | void;
     try {
-      result = engine.animate(ctx);
+      result = animateTest(engine, ctx);
     } finally {
       for (const [, el] of elements) delete (el.style as { setProperty?: unknown }).setProperty;
     }
@@ -298,22 +299,22 @@ function context({ options, ...patch }: ContextPatch = {}) {
 describe('CssSplitAnimationEngine: CSS only', () => {
   it('injects the preset styles once per document, unless injectStyles is false', () => {
     const engine = new CssSplitAnimationEngine();
-    void engine.animate(context().ctx);
-    void engine.animate(context().ctx);
+    void animateTest(engine, context().ctx);
+    void animateTest(engine, context().ctx);
     expect(document.querySelectorAll(`#${SPLIT_CSS_ANIMATION_STYLE_ID}`)).toHaveLength(1);
     expect(document.head.firstElementChild?.id).toBe(SPLIT_CSS_ANIMATION_STYLE_ID);
     expect(document.getElementById(SPLIT_CSS_ANIMATION_STYLE_ID)?.textContent).toContain(
       '--split-animation-duration: 200ms;',
     );
     document.head.innerHTML = '';
-    void new CssSplitAnimationEngine({ injectStyles: false }).animate(context().ctx);
+    void animateTest(new CssSplitAnimationEngine({ injectStyles: false }), context().ctx);
     expect(document.getElementById(SPLIT_CSS_ANIMATION_STYLE_ID)).toBeNull();
   });
 
   it('a show goes split-showing → split-show; a hide uses split-hiding', async () => {
     const engine = new CssSplitAnimationEngine();
     const show = context();
-    const done = engine.animate(show.ctx);
+    const done = animateTest(engine, show.ctx);
     expect(show.shell.classList).toContain('split-showing');
     expect(show.shell.getAttribute('data-split-animation')).toBe('slide');
     finishElement(show.shell);
@@ -326,7 +327,7 @@ describe('CssSplitAnimationEngine: CSS only', () => {
 
     const hide = context({ phase: 'hide' });
     hide.shell.classList.add('split-show');
-    const hiding = engine.animate(hide.ctx);
+    const hiding = animateTest(engine, hide.ctx);
     expect(hide.shell.classList).toContain('split-hiding');
     expect(hide.shell.classList).not.toContain('split-show');
     finishElement(hide.shell);
@@ -337,7 +338,7 @@ describe('CssSplitAnimationEngine: CSS only', () => {
 
   it('an abort skips the split-show class', async () => {
     const { ctx, shell, abort } = context();
-    const done = new CssSplitAnimationEngine().animate(ctx);
+    const done = animateTest(new CssSplitAnimationEngine(), ctx);
     abort.abort();
     await done;
     expect(shell.classList).not.toContain('split-show');
@@ -348,7 +349,9 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     try {
       const { ctx } = context({ options: { preset: 'fade', duration: 100 } });
       let ended = false;
-      void (new CssSplitAnimationEngine().animate(ctx) as Promise<void>).then(() => (ended = true));
+      void (animateTest(new CssSplitAnimationEngine(), ctx) as Promise<void>).then(
+        () => (ended = true),
+      );
       await vi.advanceTimersByTimeAsync(100);
       expect(ended).toBe(false);
       await vi.advanceTimersByTimeAsync(60);
@@ -360,18 +363,18 @@ describe('CssSplitAnimationEngine: CSS only', () => {
 
   it('sets both easing variables from the easing option', () => {
     const { ctx, shell } = context({ options: { preset: 'fade', easing: 'linear' } });
-    void new CssSplitAnimationEngine().animate(ctx);
+    void animateTest(new CssSplitAnimationEngine(), ctx);
     expect(shell.style.getPropertyValue('--split-animation-easing')).toBe('linear');
     expect(shell.style.getPropertyValue('--split-animation-easing-hide')).toBe('linear');
   });
 
-  it('addPreset chains, the presets option adds them too, and built-in names are reserved', () => {
+  it('addPreset chains, the presets option adds them too, and preset names can be registered explicitly', () => {
     const engine = new CssSplitAnimationEngine({ presets: { a: { styles: '.a {}' } } });
     expect(engine.addPreset('b', {}).addPreset('c', { sizes: true })).toBe(engine);
     for (const name of ['a', 'b', 'c']) {
-      expect(() => engine.animate(context({ options: { preset: name } }).ctx)).not.toThrow();
+      expect(() => animateTest(engine, context({ options: { preset: name } }).ctx)).not.toThrow();
     }
-    for (const name of ['slide', 'fade', 'scale', 'collapse', 'pulse', 'none', '', ' ']) {
+    for (const name of ['', ' ']) {
       expect(() => engine.addPreset(name, {}), name).toThrow(/presets/);
     }
     expect(() => engine.addPreset('x', null as never)).toThrow(/presets\.x/);
@@ -382,15 +385,15 @@ describe('CssSplitAnimationEngine: CSS only', () => {
 
   it('injects the CSS of a preset once, after the built-in styles, and updates it', () => {
     const engine = new CssSplitAnimationEngine().addPreset('pop', { styles: '.pop { a: 1 }' });
-    void engine.animate(context({ options: { preset: 'pop' } }).ctx);
-    void engine.animate(context({ options: { preset: 'pop' } }).ctx);
+    void animateTest(engine, context({ options: { preset: 'pop' } }).ctx);
+    void animateTest(engine, context({ options: { preset: 'pop' } }).ctx);
     const styles = [...document.head.querySelectorAll('style')];
     expect(styles.map((s) => s.id || s.getAttribute(SPLIT_CSS_PRESET_STYLE_ATTRIBUTE))).toEqual([
       SPLIT_CSS_ANIMATION_STYLE_ID,
       'pop',
     ]);
     engine.addPreset('pop', { styles: '.pop { a: 2 }' });
-    void engine.animate(context({ options: { preset: 'pop' } }).ctx);
+    void animateTest(engine, context({ options: { preset: 'pop' } }).ctx);
     const presetSheet = document.querySelector(`style[${SPLIT_CSS_PRESET_STYLE_ATTRIBUTE}="pop"]`);
     expect(presetSheet?.textContent).toBe('.pop { a: 2 }');
     expect(
@@ -405,7 +408,7 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     const backdrop = document.createElement('div');
     const pop = context({ options: { preset: 'pop', duration: 320, delay: 40 } });
     const popCtx = { ...pop.ctx, elements: { ...pop.ctx.elements, backdrop } };
-    void engine.animate(popCtx);
+    void animateTest(engine, popCtx);
     expect(pop.shell.style.getPropertyValue('--pop-scale')).toBe('0.5');
     expect(backdrop.getAttribute('data-split-animation')).toBe('fade');
     expect(backdrop.style.getPropertyValue('--split-animation-duration')).toBe('320ms');
@@ -414,7 +417,7 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     expect(pop.shell.style.getPropertyValue('--pop-scale')).toBe('');
 
     const side = context({ side: 'left', options: { preset: 'side' } });
-    void engine.animate(side.ctx);
+    void animateTest(engine, side.ctx);
     expect(side.shell.style.getPropertyValue('--from')).toBe('left');
   });
 
@@ -427,7 +430,7 @@ describe('CssSplitAnimationEngine: CSS only', () => {
       phase: 'attention' as const,
       elements: { ...ctx.elements, backdrop },
     };
-    void engine.animate(attention);
+    void animateTest(engine, attention);
     expect(shell.classList.contains('split-attention')).toBe(true);
     expect(backdrop.hasAttribute('data-split-animation')).toBe(false);
     engine.cleanup(attention);
@@ -444,7 +447,7 @@ describe('CssSplitAnimationEngine: CSS only', () => {
     const { ctx, shell } = context();
     shell.style.transitionDuration = '5s';
     const withBackdrop = { ...ctx, elements: { ...ctx.elements, backdrop } };
-    void new Custom({ classes: { show: 'open' } }).animate(withBackdrop);
+    void animateTest(new Custom({ classes: { show: 'open' } }), withBackdrop);
     expect(shell.classList).toContain('mine');
     expect(backdrop.classList).toContain('mine');
     expect(backdrop.getAttribute('data-split-animation')).toBe('fade');

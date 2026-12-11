@@ -16,11 +16,11 @@ new CssSplitAnimationEngine().addPreset('pop', {
 });
 // ou: new CssSplitAnimationEngine({ presets: { pop: { ... } } })
 
-{ animation: { engine: 'css', preset: 'pop', duration: 300 } }
+{ animation: 'pop', animationEngine: 'css' }
 ```
 
-- Os presets nativos vêm do core. Registre descriptors compartilhados em `provideSplitWindows({ animations })`. Cada fase usa seu próprio preset, marcado no shell como `data-split-animation`.
-- Presets próprios (`addPreset(nome, preset)` ou `presets` no construtor): `styles` (CSS do preset, injetado uma vez por documento logo depois dos estilos do motor, no primeiro uso), `variables` (variáveis CSS no shell, fixas ou `(ctx) => ({...})`) e `sizes` (anima o host e o padding da página, como `slide`). Os nomes dos prontos são reservados.
+- Os presets portáteis ficam nos módulos `@split-window/core/animations/*`. Registre descriptors compartilhados em `provideSplitWindows({ animations })`. Cada fase usa seu próprio preset, marcado no shell como `data-split-animation`.
+- Presets próprios (`addPreset(nome, preset)` ou `presets` no construtor): `styles` (CSS do preset, injetado uma vez por documento logo depois dos estilos do motor, no primeiro uso), `variables` (variáveis CSS no shell, fixas ou `(ctx) => ({...})`) e `sizes` (anima o host e o padding da página, como `slide`).
 - `slide` usa `origin` e `distance` (`--split-slide`); `scale` usa `scale` e `origin` (`--split-scale`, `--split-transform-origin`).
 - `collapse` é uma cortina: o painel fica parado no lugar final e é revelado a partir da borda do lado do conteúdo, com uma transição inline no shell (`clip-path`, ou `transform` no push custom, em que o host corta o painel), no mesmo ritmo do tamanho do host ou do padding da página (`collapseReveal`).
 - Com `fade` e `scale`, os tamanhos do layout (host em `push`, padding da página) não são animados: mudam no início da abertura e no fim do fechamento (`animatesSizes(ctx)`, sobrescrevível).

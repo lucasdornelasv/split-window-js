@@ -17,6 +17,9 @@ import {
   type SplitModeSettings,
   type SplitWindowRef,
 } from '@split-window/angular';
+import { fadeAnim, fadeOnHideAnim } from '@split-window/core/animations/fade';
+import { scaleOnShowAnim } from '@split-window/core/animations/scale';
+import { slideComGiroOnAttentionAnim } from '../shared/attention-slide';
 import { CssSplitAnimationEngine } from '@split-window/css-animation';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
@@ -25,7 +28,7 @@ import { Code, literal } from '../shared/example-code';
 /** A mode by class: extends the built-in push and adds its own settings. */
 export class CompactPushMode extends PushSplitContainerMode {
   override settings(): SplitModeSettings {
-    return { size: '240px', panelClass: 'demo-compact', animation: { preset: 'collapse' } };
+    return { size: '240px', panelClass: 'demo-compact', animation: 'collapse' };
   }
 }
 
@@ -59,7 +62,7 @@ const BOTTOM_SHEET: SplitBodyContainerOptions = {
   size: '55vh',
   tabs: { enabled: false },
   gestures: { dismiss: true, snapPoints: ['25vh', '55vh', '85vh'] },
-  animation: { show: 'slide', hide: 'slide' },
+  animation: 'slide',
 };
 
 const BOTTOM_SHEET_CODE = `registry.useBodyContainers({
@@ -70,7 +73,7 @@ const BOTTOM_SHEET_CODE = `registry.useBodyContainers({
     size: '55vh',
     tabs: { enabled: false },
     gestures: { dismiss: true, snapPoints: ['25vh', '55vh', '85vh'] },
-    animation: { show: 'slide', hide: 'slide' },
+    animation: 'slide',
   },
   default: 'right',
 });
@@ -87,7 +90,8 @@ import { POP_KEYFRAMES_PRESET } from './pop-preset';
 provideSplitWindows({
   animationEngines: { keyframes: new KeyframesSplitAnimationEngine().addPreset('pop', POP_KEYFRAMES_PRESET) },
 });`,
-  'motor-nome': `import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';
+  'motor-nome': `import { fadeAnim } from '@split-window/core/animations/fade';
+import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';
 provideSplitWindows({ animationEngines: { keyframes: new KeyframesSplitAnimationEngine() } });`,
   'motor-classe': `import { CssSplitAnimationEngine } from '@split-window/css-animation';
 class SlowCssEngine extends CssSplitAnimationEngine {
@@ -105,41 +109,46 @@ class SlowCssEngine extends CssSplitAnimationEngine {
 }`,
 };
 const MODE_SETUP: Record<string, string> = {
-  'modo-drawer': `provideSplitWindows({
+  'modo-drawer': `import { slideAnim } from '@split-window/core/animations/slide';
+provideSplitWindows({
   modes: { drawer: {
     extends: 'overlay', size: '300px', panelClass: 'demo-drawer',
-    animation: { preset: 'slide', duration: 260 },
+    animation: slideAnim({ show: { duration: 260 }, hide: { duration: 260 } }),
   } },
 });`,
   'modo-classe': `class CompactPushMode extends PushSplitContainerMode {
   override settings(): SplitModeSettings {
-    return { size: '240px', panelClass: 'demo-compact', animation: { preset: 'collapse' } };
+    return { size: '240px', panelClass: 'demo-compact', animation: 'collapse' };
   }
 }`,
-  'modo-esquerda': `provideSplitWindows({
-  modes: { drawer: { extends: 'overlay', size: '300px', animation: { preset: 'slide', duration: 260 } } },
+  'modo-esquerda': `import { slideAnim } from '@split-window/core/animations/slide';
+provideSplitWindows({
+  modes: { drawer: { extends: 'overlay', size: '300px', animation: slideAnim({ show: { duration: 260 }, hide: { duration: 260 } }) } },
 });`,
 };
 
-const ATTENTION_SETUP = `import { slideTransform, type AnimationDescriptor } from '@split-window/angular';
+const ATTENTION_SETUP = `import { scaleOnShowAnim } from '@split-window/core/animations/scale';
+import { fadeOnHideAnim } from '@split-window/core/animations/fade';
+import { slideTransform, type AnimationDescriptor } from '@split-window/angular';
 
-const SLIDE_COM_GIRO: AnimationDescriptor<HTMLElement> = {
-  attention: ({ options, side }) => {
-    const origin = options.origin === 'center' ? side : options.origin;
-    const rest = slideTransform(origin, 0) + ' rotate(0deg)';
-    const out = slideTransform(origin, options.distance) + ' rotate(360deg)';
+function slideComGiroOnAttentionAnim(): AnimationDescriptor<'attention'> {
+  return {
+    phase: 'attention',
+    timing: { duration: 420 },
+    describe: () => {
+      const rest = slideTransform('left', 0) + ' rotate(0deg)';
+      const out = slideTransform('left', '100%') + ' rotate(360deg)';
     return [{ target: 'shell', frames: [
       { offset: 0, transform: rest },
       { offset: 0.5, transform: out },
       { offset: 1, transform: rest },
     ] }];
-  },
-};
-
-provideSplitWindows({ animations: { 'slide-com-giro': SLIDE_COM_GIRO } });`;
+    },
+  };
+}`;
 
 const BODY_PUSH_CODE = `registry.useBodyContainers({
-  right: { mode: 'push', size: '360px', animation: true, allowedModes: ['dialog'] },
+  right: { mode: 'push', size: '360px', animation: 'slide', allowedModes: ['dialog'] },
   dialog: true,
   default: 'right',
 });
@@ -147,7 +156,10 @@ manager.open(NoteTabComponent, { containerKey: 'body-right' });
 const [panelKey] = manager.getPanelKeys('body-right');
 manager.setPanelMode(panelKey, 'dialog');`;
 
-const DIALOG_CODE = `import { provideSplitWindows, type SplitContainerOptions } from '@split-window/angular';
+const DIALOG_CODE = `import { scaleOnShowAnim } from '@split-window/core/animations/scale';
+import { fadeOnHideAnim } from '@split-window/core/animations/fade';
+import { pulseOnAttentionAnim } from '@split-window/core/animations/pulse';
+import { provideSplitWindows, type SplitContainerOptions } from '@split-window/angular';
 
 provideSplitWindows({
   modes: {
@@ -158,7 +170,7 @@ provideSplitWindows({
       stack: { enabled: false },
       onReject: 'cancel',
       size: '24rem',
-      animation: { show: 'scale', hide: 'fade', attention: 'pulse' },
+      animation: { show: scaleOnShowAnim(), hide: fadeOnHideAnim(), attention: pulseOnAttentionAnim() },
     },
   },
 });`;
@@ -513,18 +525,25 @@ manager.open(NoteTabComponent, { containerKey: 'body-dialog' }); // Cada chamada
   readonly attentionEngine = signal<'css' | 'keyframes'>('css');
   readonly attentionOptions = computed<SplitContainerOptions>(() => ({
     mode: 'dialog',
+    animationEngine: this.attentionEngine(),
     animation: {
-      engine: this.attentionEngine(),
-      show: 'scale',
-      hide: 'fade',
-      attention: { preset: 'slide-com-giro', origin: 'left', duration: 420 },
+      show: scaleOnShowAnim(),
+      hide: fadeOnHideAnim(),
+      attention: slideComGiroOnAttentionAnim({ origin: 'left', duration: 420 }),
     },
   }));
   readonly transitionCode = computed(
     () =>
       ATTENTION_SETUP +
       '\n\n' +
-      this.layoutCode('animacao-atencao', this.attentionOptions()) +
+      this.layoutCode('animacao-atencao', {
+        ...this.attentionOptions(),
+        animation: {
+          show: new Code('scaleOnShowAnim()'),
+          hide: new Code('fadeOnHideAnim()'),
+          attention: new Code('slideComGiroOnAttentionAnim()'),
+        },
+      }) +
       `
 
 manager.containerTransitions.subscribe(({ containerKey, key, phase, state, panelKey }) =>
@@ -545,7 +564,7 @@ manager.backdropClick.subscribe(({ key }) => console.log(key));`,
     side: 'right',
     size: '320px',
     closeWhenEmpty: true,
-    animation: true,
+    animation: 'collapse',
     label: 'Push',
   };
   readonly overlay: SplitContainerOptions = {
@@ -553,7 +572,7 @@ manager.backdropClick.subscribe(({ key }) => console.log(key));`,
     side: 'right',
     size: '320px',
     closeWhenEmpty: true,
-    animation: true,
+    animation: 'slide',
     label: 'Overlay',
   };
 
@@ -573,31 +592,35 @@ manager.backdropClick.subscribe(({ key }) => console.log(key));`,
       mode: 'overlay',
       size: '300px',
       closeWhenEmpty: true,
-      animation: { engine: 'css', preset: 'pop', duration: 300 },
+      animation: 'pop',
+      animationEngine: 'css',
     },
     'preset-keyframes': {
       mode: 'overlay',
       size: '300px',
       closeWhenEmpty: true,
-      animation: { engine: 'keyframes', duration: 300, show: 'pop', hide: 'slide' },
+      animation: 'pop',
+      animationEngine: 'keyframes',
     },
     'motor-nome': {
       mode: 'overlay',
       size: '300px',
       closeWhenEmpty: true,
-      animation: { engine: 'keyframes', preset: 'fade', duration: 250 },
+      animation: fadeAnim({ show: { duration: 250 }, hide: { duration: 250 } }),
+      animationEngine: 'keyframes',
     },
     'motor-classe': {
       mode: 'overlay',
       size: '300px',
       closeWhenEmpty: true,
-      animation: { engine: SlowCssEngine },
+      animation: 'slide',
+      animationEngine: SlowCssEngine,
     },
     'motor-funcao': {
       mode: 'overlay',
       size: '300px',
       closeWhenEmpty: true,
-      animation: clipEngine,
+      animationEngine: clipEngine,
     },
   };
 
@@ -623,8 +646,13 @@ manager.backdropClick.subscribe(({ key }) => console.log(key));`,
     const engine = key === 'motor-classe' ? new Code('SlowCssEngine') : new Code('clipEngine');
     const codeOptions =
       key === 'motor-classe' || key === 'motor-funcao'
-        ? { ...options, animation: { engine } }
-        : options;
+        ? { ...options, animationEngine: engine }
+        : key === 'motor-nome'
+          ? {
+              ...options,
+              animation: new Code('fadeAnim({ show: { duration: 250 }, hide: { duration: 250 } })'),
+            }
+          : options;
     return {
       key,
       title: titles[index]!,
@@ -699,7 +727,7 @@ manager.open(NoteTabComponent, { containerKey: '${key}' });`;
 
   bodyPush(): void {
     this.registry.useBodyContainers({
-      right: { mode: 'push', size: '360px', animation: true, allowedModes: ['dialog'] },
+      right: { mode: 'push', size: '360px', animation: 'slide', allowedModes: ['dialog'] },
       dialog: true,
       default: 'right',
     });

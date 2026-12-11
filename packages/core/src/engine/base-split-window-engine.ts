@@ -30,7 +30,7 @@ export interface SplitContainerTransitionEvent {
  */
 export interface SplitTransitionPlan<TElement = unknown> {
   engine: SplitAnimationEngine<TElement> | null;
-  descriptor?: AnimationDescriptor<TElement>;
+  descriptor?: AnimationDescriptor<SplitAnimationPhase, TElement>;
   context: Omit<
     SplitAnimationContext<TElement>,
     'phase' | 'container' | 'signal' | 'started' | 'progress' | 'reducedMotion'
@@ -213,7 +213,11 @@ export abstract class BaseSplitWindowEngine<
     const reducedMotion = this.prefersReducedMotion();
     let engine = plan?.engine ?? null;
     // Reduced motion: the noop engine still goes through every step, synchronously.
-    if (engine && reducedMotion && plan!.context.options.respectReducedMotion) {
+    if (
+      engine &&
+      reducedMotion &&
+      (plan!.descriptor?.timing?.respectReducedMotion ?? plan!.context.options.respectReducedMotion)
+    ) {
       engine = this.noopEngine;
     }
     const run: RunningTransition<THost> = {

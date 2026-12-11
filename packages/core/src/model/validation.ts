@@ -1,4 +1,4 @@
-import { validateAnimation } from '../animation/animation-engine.js';
+import { validateAnimation, validateAnimationEngine } from '../animation/animation-engine.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
 import {
   SPLIT_BODY_SIDES,
@@ -245,6 +245,7 @@ export function validateContainerOptions(
     if (!ok) fail(p('mode'), mode, 'nome de modo, objeto, classe ou função');
   }
   validateAnimation(p('animation'), animation);
+  validateAnimationEngine(p('animationEngine'), all.animationEngine);
   const { scrollLock } = all;
   if (
     scrollLock !== undefined &&

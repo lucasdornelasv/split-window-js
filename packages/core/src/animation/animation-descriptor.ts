@@ -1,15 +1,11 @@
 import { SplitInvalidOptionError } from '../errors/errors.js';
 import {
-  collapseFrames,
   defaultEasing,
-  isBuiltInAnimationPreset,
-  scaleTransformOrigin,
-  slideTransform,
   type SplitAnimationContext,
   type SplitAnimationPhase,
   type SplitContainerElements,
 } from './animation-engine.js';
-import type { SplitEasingInput } from './easing.js';
+import { isEasing, type SplitEasingInput } from './easing.js';
 
 /** A keyframe with CSS properties in camelCase or dash-case and an optional offset from 0 to 1. */
 export interface AnimationKeyframe {
@@ -25,19 +21,47 @@ export interface AnimationTrack {
   readonly frames: readonly AnimationKeyframe[];
 }
 
-type DescribePhase<TElement> = (
-  context: SplitAnimationContext<TElement>,
-) => readonly AnimationTrack[];
+export interface AnimationTimingOptions {
+  readonly duration?: number;
+  readonly delay?: number;
+  readonly easing?: SplitEasingInput;
+  readonly respectReducedMotion?: boolean;
+}
 
-/** Reusable definition of the motion. An omitted phase produces no animation. */
-export interface AnimationDescriptor<TElement = unknown> {
-  readonly show?: DescribePhase<TElement>;
-  readonly hide?: DescribePhase<TElement>;
-  readonly attention?: DescribePhase<TElement>;
-  /** Include the host size and page padding in the transition when the layout changes them. */
+export const ANIMATION_PHASES = ['show', 'hide', 'attention'] as const;
+
+/** A single animation phase, including the settings used to play its tracks. */
+export interface AnimationDescriptor<
+  TPhase extends SplitAnimationPhase = SplitAnimationPhase,
+  TElement = unknown,
+> {
+  readonly phase: TPhase;
+  /** Identifies the effect in the animation context. */
+  readonly name?: string;
+  readonly timing?: AnimationTimingOptions;
+  describe(context: SplitAnimationContext<TElement>): readonly AnimationTrack[];
   readonly animateLayout?: boolean;
-  /** The hide descriptor already incorporates the released drag position. */
   readonly handlesGesture?: boolean;
+}
+
+/** Independent phase descriptors. An omitted phase finishes immediately. */
+export type AnimationPhasesDescriptor<TElement = unknown> = {
+  readonly [Phase in SplitAnimationPhase]?: AnimationDescriptor<Phase, TElement>;
+};
+
+export type AnimationDefinition<TElement = unknown> =
+  AnimationDescriptor<SplitAnimationPhase, TElement> | AnimationPhasesDescriptor<TElement>;
+
+export function animationPhase<TElement>(
+  definition: AnimationDefinition<TElement> | undefined,
+  phase: SplitAnimationPhase,
+): AnimationDescriptor<SplitAnimationPhase, TElement> | undefined {
+  if (!definition) return undefined;
+  return 'phase' in definition
+    ? definition.phase === phase
+      ? definition
+      : undefined
+    : definition[phase];
 }
 
 /** One execution, owned by the transition that started it. */
@@ -65,108 +89,78 @@ export interface ResolvedAnimation<TElement = unknown> {
   }[];
 }
 
-/** Named descriptors shared by all animation engines in an application. */
+/** Named descriptions shared by all animation engines. Starts empty. */
 export class SplitAnimationDescriptorRegistry<TElement = unknown> {
-  private readonly descriptors = new Map<string, AnimationDescriptor<TElement>>();
+  private readonly descriptors = new Map<string, AnimationDefinition<TElement>>();
 
-  register(name: string, descriptor: AnimationDescriptor<TElement>): void {
-    if (typeof name !== 'string' || !name.trim() || isBuiltInAnimationPreset(name)) {
-      throw new SplitInvalidOptionError(
-        'animations',
-        name,
-        'nome não vazio de uma animação customizada',
-      );
+  register(name: string, descriptor: AnimationDefinition<TElement>): void {
+    if (typeof name !== 'string' || !name.trim()) {
+      throw new SplitInvalidOptionError('animations', name, 'nome não vazio');
     }
-    if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
-      throw new SplitInvalidOptionError(`animations.${name}`, descriptor, 'descriptor de animação');
-    }
-    for (const phase of ['show', 'hide', 'attention'] as const) {
-      if (descriptor[phase] !== undefined && typeof descriptor[phase] !== 'function') {
-        throw new SplitInvalidOptionError(
-          `animations.${name}.${phase}`,
-          descriptor[phase],
-          'função',
-        );
-      }
-    }
+    validateAnimationDefinition(`animations.${name}`, descriptor);
     this.descriptors.set(name, descriptor);
   }
 
-  get(name: string): AnimationDescriptor<TElement> | undefined {
+  get(name: string): AnimationDefinition<TElement> | undefined {
     return this.descriptors.get(name);
   }
 }
 
-function shell(frames: readonly AnimationKeyframe[]): readonly AnimationTrack[] {
-  return [{ target: 'shell', frames }];
-}
-
-function between(
-  phase: SplitAnimationPhase,
-  closed: AnimationKeyframe,
-  open: AnimationKeyframe,
-): readonly AnimationTrack[] {
-  if (phase === 'attention') return shell([open, closed, open]);
-  return shell(phase === 'show' ? [closed, open] : [open, closed]);
-}
-
-function effects<TElement>(phase: DescribePhase<TElement>): AnimationDescriptor<TElement> {
-  return { show: phase, hide: phase, attention: phase };
-}
-
-const BUILT_INS = {
-  slide: {
-    ...effects((ctx) => {
-      if (ctx.phase === 'hide' && ctx.gesture) {
-        const transform = ({ x, y }: { x: number; y: number }) => `translate(${x}px, ${y}px)`;
-        return shell([
-          { transform: transform(ctx.gesture.from) },
-          { transform: transform(ctx.gesture.to) },
-        ]);
-      }
-      return between(
-        ctx.phase,
-        { transform: slideTransform(ctx.options.origin, ctx.options.distance) },
-        { transform: 'none' },
-      );
-    }),
-    animateLayout: true,
-    handlesGesture: true,
-  },
-  fade: effects((ctx) =>
-    between(ctx.phase, { opacity: ctx.phase === 'attention' ? 0.55 : 0 }, { opacity: 1 }),
-  ),
-  scale: effects((ctx) => {
-    const transformOrigin = scaleTransformOrigin(ctx.options.origin);
-    return between(
-      ctx.phase,
-      { transform: `scale(${ctx.options.scale})`, transformOrigin },
-      { transform: 'none', transformOrigin },
+export function validateAnimationTiming(option: string, timing: AnimationTimingOptions): void {
+  if (!timing || typeof timing !== 'object' || Array.isArray(timing))
+    throw new SplitInvalidOptionError(option, timing, 'objeto de timing');
+  for (const key of ['duration', 'delay'] as const) {
+    const value = timing[key];
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < 0))
+      throw new SplitInvalidOptionError(`${option}.${key}`, value, 'número >= 0 (ms)');
+  }
+  const { easing, respectReducedMotion } = timing;
+  if (easing !== undefined && !(typeof easing === 'string' && easing.trim()) && !isEasing(easing))
+    throw new SplitInvalidOptionError(`${option}.easing`, easing, 'easing ou texto CSS');
+  if (respectReducedMotion !== undefined && typeof respectReducedMotion !== 'boolean')
+    throw new SplitInvalidOptionError(
+      `${option}.respectReducedMotion`,
+      respectReducedMotion,
+      'boolean',
     );
-  }),
-  collapse: {
-    ...effects((ctx) => {
-      const reveal = collapseFrames(ctx);
-      return between(
-        ctx.phase,
-        { [reveal.property]: reveal.closed },
-        { [reveal.property]: reveal.open },
-      );
-    }),
-    animateLayout: true,
-  },
-  pulse: effects((ctx) => {
-    const transformOrigin = scaleTransformOrigin(ctx.options.origin);
-    return shell([1, 1.04, 1].map((scale) => ({ transform: `scale(${scale})`, transformOrigin })));
-  }),
-  none: {},
-} satisfies Record<string, AnimationDescriptor>;
-
-export function builtInAnimation(name: string): AnimationDescriptor | undefined {
-  return isBuiltInAnimationPreset(name) ? BUILT_INS[name] : undefined;
 }
 
-/** Fills unspecified offsets between the nearest explicit frames, as Web Animations does. */
+function validatePhase(option: string, value: unknown, phase?: SplitAnimationPhase): void {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new SplitInvalidOptionError(option, value, 'descriptor de fase');
+  const descriptor = value as AnimationDescriptor;
+  if (!ANIMATION_PHASES.includes(descriptor.phase) || (phase && descriptor.phase !== phase))
+    throw new SplitInvalidOptionError(
+      `${option}.phase`,
+      descriptor.phase,
+      phase ?? 'show | hide | attention',
+    );
+  if (typeof descriptor.describe !== 'function')
+    throw new SplitInvalidOptionError(`${option}.describe`, descriptor.describe, 'função');
+  if (descriptor.timing !== undefined)
+    validateAnimationTiming(`${option}.timing`, descriptor.timing);
+  for (const key of ['animateLayout', 'handlesGesture'] as const) {
+    const flag = descriptor[key];
+    if (flag !== undefined && typeof flag !== 'boolean')
+      throw new SplitInvalidOptionError(`${option}.${key}`, flag, 'boolean');
+  }
+}
+
+export function validateAnimationDefinition(option: string, value: unknown): void {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw new SplitInvalidOptionError(option, value, 'descriptor de animação');
+  if ('phase' in value) {
+    validatePhase(option, value);
+    return;
+  }
+  for (const [key, descriptor] of Object.entries(value)) {
+    if (!ANIMATION_PHASES.includes(key as SplitAnimationPhase))
+      throw new SplitInvalidOptionError(`${option}.${key}`, descriptor, 'show | hide | attention');
+    if (descriptor !== undefined)
+      validatePhase(`${option}.${key}`, descriptor, key as SplitAnimationPhase);
+  }
+}
+
 export function animationFrameOffsets(frames: readonly AnimationKeyframe[]): number[] {
   const offsets = frames.map(
     ({ offset }, index) =>
@@ -199,25 +193,28 @@ function gestureFrames(
   });
 }
 
-export function animationTiming(context: SplitAnimationContext): AnimationTiming {
+export function animationTiming(
+  context: SplitAnimationContext,
+  timing?: AnimationTimingOptions,
+): AnimationTiming {
   return {
-    duration: context.options.duration ?? 200,
-    delay: context.options.delay ?? 0,
-    easing: context.options.easing ?? defaultEasing(context.phase),
+    duration: timing?.duration ?? context.options.duration ?? 200,
+    delay: timing?.delay ?? context.options.delay ?? 0,
+    easing: timing?.easing ?? context.options.easing ?? defaultEasing(context.phase),
   };
 }
 
 /** Resolves a descriptor against the measured Panel and adds coordinated layout and backdrop motion. */
 export function resolveAnimationPlan<TElement>(
   context: SplitAnimationContext<TElement>,
-  descriptor: AnimationDescriptor<TElement>,
-  timing: AnimationTiming = animationTiming(context),
+  descriptor: AnimationDescriptor<SplitAnimationPhase, TElement>,
+  timing: AnimationTiming = animationTiming(context, descriptor.timing),
 ): ResolvedAnimation<TElement> {
   const { phase, elements, from, to, properties, gesture } = context;
-  const describe = descriptor[phase];
-  if (!describe) return { timing, tracks: [] };
+  if (descriptor.phase !== phase || timing.duration + timing.delay === 0)
+    return { timing, tracks: [] };
 
-  const tracks = [...describe(context)];
+  const tracks = [...descriptor.describe(context)];
   const output: { element: TElement; frames: readonly AnimationKeyframe[] }[] = [];
   const add = (element: TElement | null, frames: readonly AnimationKeyframe[]) => {
     if (element !== null && frames.length) output.push({ element, frames });
@@ -252,6 +249,7 @@ export function resolveAnimationPlan<TElement>(
       addLayout('pushTarget', properties.push, from.push, to.push);
     }
     const opacity = phase === 'show' ? [0, 1] : [1, 0];
+
     add(
       elements.backdrop,
       opacity.map((value) => ({ opacity: value })),

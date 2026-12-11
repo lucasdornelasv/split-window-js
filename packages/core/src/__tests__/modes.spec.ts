@@ -190,7 +190,7 @@ describe('core container modes', () => {
         mode: 'push',
         hostClass: 'global',
         body: { mode: 'overlay', hostClass: ['body'], position: { viewport: false } },
-        custom: { animation: true, side: 'left' },
+        custom: { animation: 'fade', side: 'left' },
       },
     );
     const state = (options: SplitContainerOptions, body = false): ContainerState<any> =>
@@ -251,7 +251,7 @@ describe('core container modes', () => {
     expect(standalone.resolve(state({}, true)).layout).toBe('overlay');
   });
 
-  it('inherits classes, backdrop, position, tabs, stack, and animation field by field', () => {
+  it('inherits classes, backdrop, position, tabs, and stack field by field and replaces animation definitions', () => {
     expect(pickModeSettings(null)).toEqual({});
     expect(
       mergeModeSettings(
@@ -262,7 +262,7 @@ describe('core container modes', () => {
           backdrop: true,
           tabs: { enabled: true },
           stack: { enabled: true },
-          animation: { show: 'fade' },
+          animation: 'fade',
         },
         {
           hostClass: ['host'],
@@ -274,7 +274,7 @@ describe('core container modes', () => {
           onFull: 'replace-oldest',
           onReject: 'cancel',
           stack: { max: 2 },
-          animation: { hide: 'slide' },
+          animation: 'slide',
         },
       ),
     ).toMatchObject({
@@ -285,7 +285,7 @@ describe('core container modes', () => {
       backdrop: { blur: 8 },
       tabs: { enabled: true, max: 3, onFull: 'replace-oldest', onReject: 'cancel' },
       stack: { enabled: true, max: 2 },
-      animation: { show: { preset: 'fade' }, hide: { preset: 'slide' } },
+      animation: 'slide',
     });
   });
 

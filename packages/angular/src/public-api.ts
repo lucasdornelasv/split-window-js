@@ -81,7 +81,6 @@ export type {
   SplitAnimationEngineInput,
   SplitAnimationFn,
   SplitAnimationInput,
-  SplitAnimationOptions,
   SplitContainerElements,
 } from './lib/animation/animation-engine';
 export {
@@ -94,14 +93,10 @@ export {
   SPLIT_DEFAULT_HIDE_EASING,
   SPLIT_DEFAULT_ANIMATION_SCALE,
   SPLIT_DEFAULT_ANIMATION_DISTANCE,
-  SPLIT_ANIMATION_PRESETS,
   defaultEasing,
-  resolveAnimation,
-  normalizeAnimationPhase,
   validateAnimation,
   slideTransform,
   scaleTransformOrigin,
-  presetAnimatesSizes,
   collapseReveal,
   SPLIT_NOOP_ANIMATION_ENGINE,
   // Easings: descriptions that each animation engine translates.
@@ -117,6 +112,9 @@ export {
 } from '@split-window/core';
 export type {
   AnimationDescriptor,
+  AnimationDefinition,
+  AnimationPhasesDescriptor,
+  AnimationTimingOptions,
   AnimationKeyframe,
   AnimationPlayer,
   AnimationTiming,
@@ -125,7 +123,6 @@ export type {
   SplitAnimationFrame,
   SplitAnimationOrigin,
   SplitAnimationPhase,
-  SplitAnimationPhaseInput,
   SplitOpenMode,
   SplitCanMove,
   SplitContentAttachment,
@@ -143,8 +140,6 @@ export type {
   SplitBackdropInput,
   SplitBackdropOptions,
   SplitScrollLock,
-  SplitAnimationPhaseOptions,
-  SplitAnimationPhases,
   SplitAnimationPreset,
   SplitAnimationProperties,
   SplitAnimationSettings,

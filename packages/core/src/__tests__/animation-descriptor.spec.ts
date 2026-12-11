@@ -2,16 +2,27 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   animationFrameOffsets,
   animationTiming,
-  builtInAnimation,
+  animationPhase,
   resolveAnimationPlan,
   SplitAnimationDescriptorRegistry,
   SplitAnimationEngine,
   type AnimationDescriptor,
+  type AnimationPhasesDescriptor,
   type AnimationPlayer,
   type ResolvedAnimation,
   type SplitAnimationContext,
   type SplitAnimationFrame,
 } from '../index.js';
+
+import { withPresets } from '../animations/presets.js';
+
+const presets = withPresets({
+  slide: { attention: true },
+  fade: { attention: true },
+  scale: { attention: true },
+  collapse: { attention: true },
+  pulse: { attention: true },
+});
 
 function context(phase: SplitAnimationContext['phase'] = 'show'): SplitAnimationContext<string> {
   const from: SplitAnimationFrame = {
@@ -57,12 +68,18 @@ describe('shared animation descriptors', () => {
         ],
       },
     ]);
-    const descriptor: AnimationDescriptor<string> = { attention };
+    const descriptor: AnimationDescriptor<'attention', string> = {
+      phase: 'attention',
+      describe: attention,
+    };
     registry.register('attention', descriptor);
     expect(registry.get('missing')).toBeUndefined();
     expect(registry.get('attention')).toBe(descriptor);
     const ctx = context('attention');
-    const result = resolveAnimationPlan(ctx, registry.get('attention')!);
+    const result = resolveAnimationPlan(
+      ctx,
+      animationPhase(registry.get('attention'), 'attention')!,
+    );
     expect(attention).toHaveBeenCalledWith(ctx);
     expect(result.tracks).toEqual([
       {
@@ -75,7 +92,7 @@ describe('shared animation descriptors', () => {
 
   it('validates registry entries and lets applications replace a custom definition', () => {
     const registry = new SplitAnimationDescriptorRegistry();
-    for (const name of ['slide', ' ', undefined as never]) {
+    for (const name of [' ', undefined as never]) {
       expect(() => registry.register(name, {})).toThrow(/animations/);
     }
     for (const definition of [null, [], true]) {
@@ -84,44 +101,52 @@ describe('shared animation descriptors', () => {
     expect(() => registry.register('named', { hide: 'slide' } as never)).toThrow(
       /animations.named.hide/,
     );
+    expect(registry.get('slide')).toBeUndefined();
+    registry.register('slide', presets.slide);
     registry.register('named', {});
-    const replacement = { show: () => [] };
+    const replacement = { show: { phase: 'show', describe: () => [] } } as const;
     registry.register('named', replacement);
     expect(registry.get('named')).toBe(replacement);
   });
 
   it('plans shell, synchronized layout and a shared backdrop fade', () => {
     const ctx = context();
-    expect(resolveAnimationPlan(ctx, builtInAnimation('slide')!).tracks).toEqual([
+    expect(resolveAnimationPlan(ctx, presets.slide.show!).tracks).toEqual([
       { element: 'panel', frames: [{ transform: 'translateX(100%)' }, { transform: 'none' }] },
       { element: 'host', frames: [{ width: '0px' }, { width: '300px' }] },
       { element: 'page', frames: [{ 'padding-right': '0px' }, { 'padding-right': '300px' }] },
       { element: 'shade', frames: [{ opacity: 0 }, { opacity: 1 }] },
     ]);
     const hide = { ...context('hide'), properties: { host: null, push: null } as const };
-    expect(resolveAnimationPlan(hide, builtInAnimation('collapse')!).tracks).toHaveLength(2);
-    expect(resolveAnimationPlan(hide, builtInAnimation('fade')!).tracks.at(-1)?.frames).toEqual([
+    expect(resolveAnimationPlan(hide, presets.collapse.hide!).tracks).toHaveLength(2);
+    expect(resolveAnimationPlan(hide, presets.fade.hide!).tracks.at(-1)?.frames).toEqual([
       { opacity: 1 },
       { opacity: 0 },
     ]);
-    expect(builtInAnimation('unregistered')).toBeUndefined();
-    expect(resolveAnimationPlan(ctx, builtInAnimation('none')!).tracks).toEqual([]);
+    expect(resolveAnimationPlan(ctx, presets.none.show!).tracks).toEqual([]);
   });
 
   it('keeps attention on the shell and supports an explicit layout track on show', () => {
-    const specification: AnimationDescriptor<string> = {
-      show: () => [{ target: 'host', frames: [{ width: '100px' }] }],
-      attention: () => [{ target: 'host', frames: [{ width: '100px' }] }],
-      animateLayout: true,
+    const specification: AnimationPhasesDescriptor<string> = {
+      show: {
+        phase: 'show',
+        describe: () => [{ target: 'host', frames: [{ width: '100px' }] }],
+        animateLayout: true,
+      },
+      attention: {
+        phase: 'attention',
+        describe: () => [{ target: 'host', frames: [{ width: '100px' }] }],
+      },
     };
     const ctx = context();
     expect(
-      resolveAnimationPlan(ctx, specification).tracks.find((track) => track.element === 'host')
-        ?.frames,
+      resolveAnimationPlan(ctx, specification.show!).tracks.find(
+        (track) => track.element === 'host',
+      )?.frames,
     ).toEqual([{ width: '100px' }]);
-    expect(resolveAnimationPlan(context('attention'), specification).tracks).toEqual([]);
-    for (const preset of ['fade', 'scale', 'pulse', 'collapse', 'slide']) {
-      const plan = resolveAnimationPlan(context('attention'), builtInAnimation(preset)!);
+    expect(resolveAnimationPlan(context('attention'), specification.attention!).tracks).toEqual([]);
+    for (const preset of ['fade', 'scale', 'pulse', 'collapse', 'slide'] as const) {
+      const plan = resolveAnimationPlan(context('attention'), presets[preset].attention!);
       expect(plan.tracks.map((track) => track.element)).toEqual(['panel']);
       expect(plan.tracks[0].frames).toHaveLength(3);
     }
@@ -131,27 +156,72 @@ describe('shared animation descriptors', () => {
           ...ctx,
           elements: { ...ctx.elements, backdrop: null, pushTarget: null },
         },
-        builtInAnimation('slide')!,
+        presets.slide.show!,
       ).tracks,
     ).toHaveLength(2);
   });
 
   it('uses the drag displacement as the beginning of slide and composes it with other descriptors', () => {
     const ctx = { ...context('hide'), gesture: { from: { x: 24, y: 0 }, to: { x: 300, y: 0 } } };
-    expect(resolveAnimationPlan(ctx, builtInAnimation('slide')!).tracks[0].frames).toEqual([
+    expect(resolveAnimationPlan(ctx, presets.slide.hide!).tracks[0].frames).toEqual([
       { transform: 'translate(24px, 0px)' },
       { transform: 'translate(300px, 0px)' },
     ]);
-    expect(resolveAnimationPlan(ctx, builtInAnimation('fade')!).tracks[0].frames).toEqual([
+    expect(resolveAnimationPlan(ctx, presets.fade.hide!).tracks[0].frames).toEqual([
       { opacity: 1, translate: '24px 0px' },
       { opacity: 0, translate: '300px 0px' },
     ]);
     for (const tracks of [[], [{ target: 'shell' as const, frames: [{ opacity: 0 }] }]]) {
-      const plan = resolveAnimationPlan(ctx, { hide: () => tracks });
+      const plan = resolveAnimationPlan(ctx, { phase: 'hide', describe: () => tracks });
       expect(plan.tracks[0].frames).toHaveLength(2);
       expect(plan.tracks[0].frames[1]?.translate).toBe('300px 0px');
     }
-    expect(resolveAnimationPlan(ctx, builtInAnimation('none')!).tracks).toEqual([]);
+    expect(resolveAnimationPlan(ctx, presets.none.hide!).tracks).toEqual([]);
+  });
+
+  it('builds fresh preset definitions with independent settings for each phase', () => {
+    const defaults = withPresets();
+    const configured = withPresets({
+      slide: {
+        show: { origin: 'left', distance: 40, animateLayout: false, duration: 320 },
+        hide: false,
+      },
+      fade: { hide: { from: 0.8, to: 0.3, delay: 10 } },
+      scale: { attention: { origin: 'top', from: 1, to: 0.8, returnTo: 1.1 } },
+      collapse: { show: { origin: 'bottom', from: 0.25, to: 0.5 } },
+      pulse: { attention: { fromScale: 1, peakScale: 1.2, toScale: 1.1, peakAt: 0.7 } },
+      none: { attention: true },
+    });
+    expect(Object.keys(configured)).toEqual(Object.keys(defaults));
+    expect(defaults.slide.hide).toBeDefined();
+    expect(configured.slide.hide).toBeUndefined();
+    expect(defaults.scale.attention).toBeUndefined();
+    const slide = resolveAnimationPlan(context(), configured.slide.show!);
+    expect(slide.timing.duration).toBe(320);
+    expect(slide.tracks.map(({ element }) => element)).toEqual(['panel', 'shade']);
+    expect(slide.tracks[0].frames[0].transform).toBe('translateX(-40px)');
+    const fade = resolveAnimationPlan(context('hide'), configured.fade.hide!);
+    expect(fade.timing.delay).toBe(10);
+    expect(fade.tracks[0].frames).toEqual([{ opacity: 0.8 }, { opacity: 0.3 }]);
+    const scale = resolveAnimationPlan(context('attention'), configured.scale.attention!);
+    expect(scale.tracks[0].frames.at(-1)).toEqual({
+      transform: 'scale(1.1)',
+      transformOrigin: 'center top',
+    });
+    const collapse = resolveAnimationPlan(context(), configured.collapse.show!);
+    expect(collapse.tracks[0].frames).toEqual([
+      { 'clip-path': 'inset(75% 0px 0px 0px)' },
+      { 'clip-path': 'inset(50% 0px 0px 0px)' },
+    ]);
+    const pulse = resolveAnimationPlan(context('attention'), configured.pulse.attention!);
+    expect(pulse.tracks[0].frames[1]).toMatchObject({ offset: 0.7, transform: 'scale(1.2)' });
+    expect(resolveAnimationPlan(context('attention'), configured.none.attention!).tracks).toEqual(
+      [],
+    );
+    expect(() => withPresets({ slide: { show: { distance: -1 } } })).toThrow(/slide.distance/);
+    expect(() => withPresets({ fade: { hide: { from: -0.1 } } })).toThrow(/fade.opacity/);
+    expect(() => withPresets({ scale: { show: { from: 0 } } })).toThrow(/scale.factor/);
+    expect(() => withPresets({ pulse: { show: { peakAt: 2 } } })).toThrow(/pulse.peakAt/);
   });
 
   it('uses explicit timing and interpolates offsets before engine execution', () => {
@@ -178,15 +248,16 @@ describe('shared animation descriptors', () => {
     }
     const ctx = context('attention');
     const engine = new Engine();
-    const descriptor: AnimationDescriptor<string> = {
-      attention: () => [
+    const descriptor: AnimationDescriptor<'attention', string> = {
+      phase: 'attention',
+      describe: () => [
         { target: 'shell', frames: [{ opacity: 1 }, { opacity: 0.5 }, { opacity: 1 }] },
       ],
     };
     expect(engine.start(ctx, descriptor)).toBe(engine.player);
     expect(engine.play).toHaveBeenCalledWith(resolveAnimationPlan(ctx, descriptor));
     expect(ctx.started).toHaveBeenCalledOnce();
-    engine.animate(ctx);
+    engine.animate(ctx, descriptor);
     engine.cleanup(ctx);
     expect(engine.player.dispose).toHaveBeenCalledOnce();
     expect(() => engine.start({ ...ctx, options: { ...ctx.options, preset: 'unknown' } })).toThrow(

@@ -429,7 +429,7 @@ import {
                 >
                 @if (current().animation) {
                   <label class="demo-field"
-                    >animation.engine
+                    >animationEngine
                     <select
                       data-field="engine"
                       [ngModel]="current().engine"
@@ -1391,33 +1391,30 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
   private apply(): void {
     const s = this.state();
     const errors: string[] = [];
-    const body = bodyConfig(s);
-    const bodyJson = JSON.stringify(body);
-    if (bodyJson !== this.appliedBody) {
-      try {
-        this.registry.useBodyContainers(body);
+    try {
+      const bodyJson = JSON.stringify(bodyConfig(s, true));
+      if (bodyJson !== this.appliedBody) {
+        this.registry.useBodyContainers(bodyConfig(s));
         this.appliedBody = bodyJson;
-      } catch (e) {
-        errors.push(demoErrorText(e));
       }
+    } catch (e) {
+      errors.push(demoErrorText(e));
     }
     for (const key of CUSTOM_KEYS) {
       const c = s.containers[key];
-      const options = c.enabled ? containerOptions(key, c) : null;
-      const json = options && JSON.stringify(options);
-      if (json === (this.applied.get(key) ?? null) && this.registry.hasContainer(key) === !!json) {
-        continue;
-      }
-      const registered = this.registry.hasContainer(key);
-      if (!options) {
-        if (registered) this.registry.unregisterContainer(key);
-        this.applied.delete(key);
-        continue;
-      }
       try {
+        const json = c.enabled ? JSON.stringify(containerOptions(key, c, true)) : null;
+        const registered = this.registry.hasContainer(key);
+        if (json === (this.applied.get(key) ?? null) && registered === !!json) continue;
+        if (json === null) {
+          if (registered) this.registry.unregisterContainer(key);
+          this.applied.delete(key);
+          continue;
+        }
+        const options = containerOptions(key, c);
         if (registered) this.registry.updateContainerOptions(key, options);
         else this.registry.registerContainer(key, this.hosts[key]().nativeElement, options);
-        this.applied.set(key, json!);
+        this.applied.set(key, json);
       } catch (e) {
         errors.push(demoErrorText(e));
       }

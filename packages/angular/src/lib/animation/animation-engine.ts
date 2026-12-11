@@ -3,8 +3,7 @@ import type {
   SplitAnimationContext as CoreAnimationContext,
   SplitAnimationEngine,
   SplitAnimationFn as CoreAnimationFn,
-  SplitAnimationOptions as CoreAnimationOptions,
-  SplitAnimationPreset,
+  SplitAnimationInput as CoreAnimationInput,
   SplitContainerElements as CoreContainerElements,
 } from '@split-window/core';
 
@@ -24,7 +23,7 @@ export type SplitAnimationContext = CoreAnimationContext<HTMLElement>;
 export type SplitAnimationFn = CoreAnimationFn<HTMLElement>;
 
 /**
- * What `animation.engine` accepts: the name of a registered engine, `'none'` (noop), an
+ * What `animationEngine` accepts: the name of a registered engine, `'none'` (noop), an
  * instance, a class (created in an injection context) or a function. Without a value: the first registered
  * engine, or noop when none is registered.
  */
@@ -35,16 +34,4 @@ export type SplitAnimationEngineInput =
   | Type<SplitAnimationEngine<HTMLElement>>
   | SplitAnimationFn;
 
-/** Animation options. Without `engine`: the first registered engine, or noop when there is none. */
-export interface SplitAnimationOptions extends Omit<CoreAnimationOptions<HTMLElement>, 'engine'> {
-  engine?: SplitAnimationEngineInput;
-}
-
-/** What the `animation` option accepts. */
-export type SplitAnimationInput =
-  | boolean
-  | SplitAnimationPreset
-  | SplitAnimationOptions
-  | SplitAnimationEngine<HTMLElement>
-  | Type<SplitAnimationEngine<HTMLElement>>
-  | SplitAnimationFn;
+export type SplitAnimationInput = CoreAnimationInput<HTMLElement>;

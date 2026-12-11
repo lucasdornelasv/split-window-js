@@ -14,6 +14,45 @@ import {
 } from '../animation/easing.js';
 import type { SplitBodySide, SplitContainerLayout } from '../model/types.js';
 
+import { animationPhase } from '../animation/animation-descriptor.js';
+import { slideAnim } from '../animations/slide.js';
+import { fadeAnim } from '../animations/fade.js';
+import { collapseAnim } from '../animations/collapse.js';
+import { scaleAnim } from '../animations/scale.js';
+import { pulseAnim } from '../animations/pulse.js';
+import { noneAnim } from '../animations/none.js';
+
+/** Play an explicitly selected fixture descriptor, or an engine-local preset. */
+export function animateTest<TElement>(
+  engine: SplitAnimationEngine<TElement>,
+  context: SplitAnimationContext<TElement>,
+): Promise<void> | void {
+  const { origin, distance, scale } = context.options;
+  const preset = context.options.preset;
+  const definitions = {
+    slide: () =>
+      slideAnim({
+        show: { origin, distance },
+        hide: { origin, distance },
+        attention: { origin, distance },
+      }),
+    fade: () => fadeAnim({ attention: true }),
+    collapse: () => collapseAnim({ show: { origin }, hide: { origin }, attention: { origin } }),
+    scale: () =>
+      scaleAnim({
+        show: { origin, from: scale },
+        hide: { origin, to: scale },
+        attention: { origin, to: scale },
+      }),
+    pulse: () => pulseAnim({ show: { origin }, hide: { origin }, attention: { origin } }),
+    none: () => noneAnim({ attention: true }),
+  };
+  const definition = Object.hasOwn(definitions, preset)
+    ? definitions[preset as keyof typeof definitions]()
+    : undefined;
+  return engine.animate(context, animationPhase(definition, context.phase));
+}
+
 /*
  * Contract of the animation engines: the scenarios every engine must pass the same way.
  * Each engine plugs in with a driver that turns what it does into a common shape (which

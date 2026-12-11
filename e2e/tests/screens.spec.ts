@@ -256,29 +256,18 @@ test.describe('Modos e animação', () => {
     await page.locator('[data-field="hide-origin"]').selectOption('bottom');
     await page.locator('[data-field="hide-distance"]').fill('40');
     const code = page.locator('demo-example[data-example="playground"] pre code');
-    await expect(code).toContainText("import { spring } from '@split-window/angular';");
-    await expect(code).toContainText(
-      [
-        'registry.useBodyContainers({',
-        '  right: {',
-        '    animation: {',
-        "      engine: 'css',",
-        '      duration: 300,',
-        '      show: {',
-        "        preset: 'fade',",
-        '        easing: spring(),',
-        '      },',
-        '      hide: {',
-        "        preset: 'slide',",
-        "        origin: 'bottom',",
-        '        distance: 40,',
-        '      },',
-        '    },',
-        '  },',
-        '  dialog: true,',
-        '});',
-      ].join('\n'),
-    );
+    for (const snippet of [
+      "import { provideSplitWindows, spring } from '@split-window/angular';",
+      "import { fadeOnShowAnim } from '@split-window/core/animations/fade';",
+      "import { slideAnim, slideOnHideAnim } from '@split-window/core/animations/slide';",
+      "animationEngine: 'css'",
+      'show: fadeOnShowAnim({',
+      'easing: spring(),',
+      'hide: slideOnHideAnim({',
+      "origin: 'bottom',",
+      'distance: 40,',
+    ])
+      await expect(code).toContainText(snippet);
   });
 
   // collapse: a curtain. The panel stays still in its final place and shows from the edge
@@ -373,9 +362,7 @@ test.describe('Modos e animação', () => {
   }
 
   for (const engine of ['css', 'keyframes']) {
-    test(`a preset added with addPreset plays like the built-in ones (${engine})`, async ({
-      page,
-    }) => {
+    test(`the portable pop descriptor plays (${engine})`, async ({ page }) => {
       await gotoPage(page, 'playground');
       await page.locator('[data-edit="body-right"]').click();
       await page.locator('[data-field="animation"]').check();
@@ -385,7 +372,7 @@ test.describe('Modos e animação', () => {
       await page.locator('[data-field="show-duration"]').fill('1200');
       await page.locator('[data-field="show-easing"]').selectOption('linear');
       await expect(page.locator('demo-example[data-example="playground"] pre code')).toContainText(
-        "preset: 'pop'",
+        "popPhaseAnim('show'",
       );
       // On every frame of the show: the opacity of the panel.
       await page.evaluate(() => {
@@ -410,9 +397,6 @@ test.describe('Modos e animação', () => {
         () => (window as unknown as { opacities: number[] }).opacities,
       );
       expect(opacities.filter((o) => o > 0.05 && o < 0.95).length).toBeGreaterThan(3);
-      if (engine === 'css') {
-        await expect(page.locator('style[data-split-css-preset="pop"]')).toHaveCount(1);
-      }
     });
   }
 
@@ -434,7 +418,9 @@ test.describe('Modos e animação', () => {
     await expect(shell).not.toHaveClass(/split-animating/);
     await page.locator('[data-action="dismiss-all"]').click();
     await expect(shell).toHaveAttribute('data-split-animation', 'scale');
-    expect(await shell.evaluate((el) => el.style.getPropertyValue('--split-scale'))).toBe('1.3');
+    await expect(page.locator('demo-example[data-example="playground"] pre code')).toContainText(
+      'to: 1.3,',
+    );
     // Growing toward 1.3: the panel gets wider than its 360px.
     await expect.poll(async () => (await shell.boundingBox())?.width ?? 0).toBeGreaterThan(370);
     await expect(page.locator('.split-body-host--right')).toBeHidden();
@@ -1165,16 +1151,15 @@ test.describe('Playground', () => {
     await page.locator('[data-field="size"]').fill('240px');
     await expect(code(page)).toContainText("size: '240px'");
     await page.locator('[data-field="animation"]').check();
-    await expect(code(page)).toContainText('animation: true');
+    await expect(code(page)).toContainText('show: fadeOnShowAnim()');
     await page.locator('[data-field="engine"]').selectOption('keyframes');
-    // Equal in both phases: at the top of animation.
     for (const phase of ['show', 'hide']) {
       await page.locator(`[data-field="${phase}-duration"]`).fill('150');
     }
-    await expect(code(page)).toContainText("engine: 'keyframes'");
-    await expect(code(page)).toContainText(
-      "animation: {\n    engine: 'keyframes',\n    duration: 150,\n  },",
-    );
+    await expect(code(page)).toContainText("animationEngine: 'keyframes'");
+    await expect(code(page)).toContainText('show: fadeOnShowAnim({');
+    await expect(code(page)).toContainText('hide: fadeOnHideAnim({');
+    await expect(code(page)).toContainText('duration: 150,');
     // Different per phase: fade in, slide out toward the bottom by 40px, scale presets.
     await page.locator('[data-field="show-preset"]').selectOption('fade');
     await page.locator('[data-field="hide-preset"]').selectOption('slide');
@@ -1183,31 +1168,24 @@ test.describe('Playground', () => {
     await page.locator('[data-field="show-easing"]').selectOption('spring-bouncy');
     await page.locator('[data-field="hide-easing"]').selectOption('cubic');
     await page.locator('[data-field="hide-cubic"]').fill('0.3, 0, 0.2, 1');
-    await expect(code(page)).toContainText(
-      [
-        '    show: {',
-        "      preset: 'fade',",
-        '      easing: spring({ stiffness: 200, damping: 12 }),',
-        '    },',
-        '    hide: {',
-        "      preset: 'slide',",
-        '      easing: cubicBezier([0.3, 0, 0.2, 1]),',
-        "      origin: 'bottom',",
-        '      distance: 40,',
-        '    },',
-      ].join('\n'),
-    );
-    await expect(code(page)).toContainText(
-      "import { cubicBezier, spring } from '@split-window/angular';",
-    );
+    for (const snippet of [
+      "import { provideSplitWindows, cubicBezier, spring } from '@split-window/angular';",
+      'show: fadeOnShowAnim({',
+      'easing: spring({ stiffness: 200, damping: 12 }),',
+      'hide: slideOnHideAnim({',
+      'easing: cubicBezier([0.3, 0, 0.2, 1]),',
+      "origin: 'bottom',",
+      'distance: 40,',
+    ])
+      await expect(code(page)).toContainText(snippet);
     await page.locator('[data-field="hide-cubic"]').fill('2, 0, 0, 1');
-    await expect(page.locator('[data-field="error"]')).toContainText('animation.hide.easing');
+    await expect(page.locator('[data-field="error"]')).toContainText('slide.hide.easing');
     await page.locator('[data-field="hide-cubic"]').fill('0.3, 0, 0.2, 1');
     await page.locator('[data-field="show-preset"]').selectOption('scale');
     await page.locator('[data-field="show-scale"]').fill('1.2');
     await page.locator('[data-field="show-origin"]').selectOption('left');
-    await expect(code(page)).toContainText("preset: 'scale',");
-    await expect(code(page)).toContainText('scale: 1.2,');
+    await expect(code(page)).toContainText('show: scaleOnShowAnim({');
+    await expect(code(page)).toContainText('from: 1.2,');
     await expect(page.locator('[data-field="error"]')).toHaveCount(0);
     await page.locator('[data-field="panelClass"]').fill('demo-drawer');
     await expect(code(page)).toContainText("panelClass: 'demo-drawer'");

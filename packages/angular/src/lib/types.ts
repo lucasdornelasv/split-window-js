@@ -4,7 +4,7 @@ import type {
   SplitBodyContainersConfig as CoreBodyContainersConfig,
   SplitBodySide,
   SplitContainerDefaultsConfig as CoreContainerDefaultsConfig,
-  AnimationDescriptor,
+  AnimationDefinition,
   SplitContainerOptions as CoreContainerOptions,
   SplitExpandOptions as CoreExpandOptions,
   SplitWindowConfigInput,
@@ -67,7 +67,7 @@ export interface SplitContainerDisplayOptions {
   mode?: SplitModeInput;
   /** Positioning of the dialog layout. */
   position?: SplitContainerPosition;
-  /** Open/close animation. Default: off (or `containerDefaults.animation`). */
+  /** Named animation, phase descriptor or set of phases. Default: off (or `containerDefaults.animation`). */
   animation?: SplitAnimationInput;
   /** Classes of the host (the app element, or the fixed host of a body container). */
   hostClass?: SplitClassInput;
@@ -156,13 +156,13 @@ export interface SplitWindowAngularConfig extends Omit<SplitWindowConfigInput, '
    */
   containerDefaults?: SplitContainerDefaultsConfig;
   /**
-   * Named animation engines, in order. An animated container without `animation.engine`
+   * Named animation engines, in order. An animated container without `animationEngine`
    * uses the first one; the noop engine is used only when none is registered or
-   * `engine: 'none'` is chosen.
+   * `animationEngine: 'none'` is chosen.
    */
   animationEngines?: Record<string, SplitAnimationEngineEntry>;
   /** Named animation descriptors shared across engines. */
-  animations?: Record<string, AnimationDescriptor<HTMLElement>>;
+  animations?: Record<string, AnimationDefinition<HTMLElement>>;
   /** A subclass of `AngularSplitEngine` to use instead of it. */
   engine?: Type<AngularSplitEngine>;
   /** A subclass of `SplitWindowManager` to use instead of it. */

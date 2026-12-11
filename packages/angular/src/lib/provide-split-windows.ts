@@ -2,7 +2,7 @@ import { makeEnvironmentProviders, type EnvironmentProviders, type Provider } fr
 import {
   SplitAnimationEngineRegistry,
   SplitAnimationDescriptorRegistry,
-  type AnimationDescriptor,
+  type AnimationDefinition,
   SplitInvalidOptionError,
   mergeSplitWindowConfig,
   type SplitWindowLabels,
@@ -34,8 +34,9 @@ import type { SplitWindowAngularConfig } from './types';
  *     labels: { defaultTitle: 'New tab' }, // or () => inject(MyTranslations).splitLabels
  *     bodyContainers: true, // body-right as the default, plus body-dialog
  *     animationEngines: { css: new CssSplitAnimationEngine() },
+ *     animations: { slide: slideAnim() },
  *     modes: { drawer: { extends: 'overlay', panelClass: 'drawer', animation: 'slide' } },
- *     containerDefaults: { animation: true },
+ *     containerDefaults: { animation: 'slide' },
  *   }),
  * ]
  * ```
@@ -59,7 +60,7 @@ export function provideSplitWindows(config?: SplitWindowAngularConfig): Environm
       provide: SplitAnimationDescriptorRegistry,
       useFactory: () => {
         const registry = new SplitAnimationDescriptorRegistry<HTMLElement>();
-        for (const [name, descriptor] of Object.entries<AnimationDescriptor<HTMLElement>>(
+        for (const [name, descriptor] of Object.entries<AnimationDefinition<HTMLElement>>(
           animations ?? {},
         )) {
           registry.register(name, descriptor);

@@ -57,7 +57,7 @@ const examples: readonly PanelExample[] = [
       closeWhenEmpty: true,
       tabs: { enabled: false },
       gestures: { dismiss: true, snapPoints: ['180px', '260px'] },
-      animation: { show: 'slide', hide: 'slide' },
+      animation: 'slide',
     },
     actions: [{ label: 'Abrir Painel lateral' }],
   },

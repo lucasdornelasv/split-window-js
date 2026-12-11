@@ -245,7 +245,7 @@ describe('@split-window/angular', () => {
         providers: [
           provideSplitWindows({
             bodyContainers: true,
-            containerDefaults: { body: { animation: true, mode: 'push', maxTabs: 2 } },
+            containerDefaults: { body: { animation: 'slide', mode: 'push', maxTabs: 2 } },
           }),
         ],
       });

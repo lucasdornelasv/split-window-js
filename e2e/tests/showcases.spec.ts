@@ -75,7 +75,7 @@ test.describe('Catálogo de exemplos', () => {
     await example
       .getByRole('combobox', { name: 'Motor do mesmo descriptor' })
       .selectOption('keyframes');
-    await expect(example.locator('pre.code')).toContainText("engine: 'keyframes'");
+    await expect(example.locator('pre.code')).toContainText("animationEngine: 'keyframes'");
     await expect(example.locator('pre.code')).toContainText('offset: 0.5');
     await example.getByRole('button', { name: 'Abrir diálogo animado' }).click();
     await expect(

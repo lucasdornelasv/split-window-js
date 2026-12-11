@@ -1,5 +1,11 @@
 import type { CssSplitAnimationPreset } from '@split-window/css-animation';
-import { scaleTransformOrigin } from '@split-window/core';
+import {
+  scaleTransformOrigin,
+  type AnimationDescriptor,
+  type AnimationTimingOptions,
+  type SplitAnimationOrigin,
+  type SplitAnimationPhase,
+} from '@split-window/core';
 import type { KeyframesSplitAnimationPreset } from '@split-window/keyframes-animation';
 
 /*
@@ -50,3 +56,29 @@ export const POP_KEYFRAMES_PRESET: KeyframesSplitAnimationPreset = {
     return [open, { opacity: 0.55, transform: 'scale(0.92)', transformOrigin }, open];
   },
 };
+
+/** Portable equivalent for the Playground's per-phase controls. */
+export function popPhaseAnim<P extends SplitAnimationPhase>(
+  phase: P,
+  { origin = 'center', ...timing }: AnimationTimingOptions & { origin?: SplitAnimationOrigin } = {},
+): AnimationDescriptor<P> {
+  const transformOrigin = scaleTransformOrigin(origin);
+  const open = { opacity: 1, transform: 'none', transformOrigin };
+  const closed = { opacity: 0, transform: 'scale(0.92)', transformOrigin };
+  return {
+    phase,
+    name: 'pop',
+    timing,
+    describe: () => [
+      {
+        target: 'shell',
+        frames:
+          phase === 'show'
+            ? [closed, open]
+            : phase === 'hide'
+              ? [open, closed]
+              : [open, { ...closed, opacity: 0.55 }, open],
+      },
+    ],
+  };
+}

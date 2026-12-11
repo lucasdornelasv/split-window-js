@@ -31,6 +31,10 @@ import {
   type SplitWindowAngularConfig,
 } from '../public-api';
 import { SplitAnimationEngine } from '@split-window/core';
+import { withPresets } from '@split-window/core/animations/presets';
+import { fadeAnim, fadeOnShowAnim } from '@split-window/core/animations/fade';
+import { slideAnim, slideOnHideAnim } from '@split-window/core/animations/slide';
+import { scaleOnShowAnim } from '@split-window/core/animations/scale';
 import {
   CssSplitAnimationEngine,
   type SplitCssAnimationClasses,
@@ -142,7 +146,9 @@ describe('modes and animations', () => {
     providers: (Provider | EnvironmentProviders)[] = [],
   ) {
     TestBed.resetTestingModule();
-    TestBed.configureTestingModule({ providers: [provideSplitWindows(config), ...providers] });
+    TestBed.configureTestingModule({
+      providers: [provideSplitWindows({ animations: withPresets(), ...config }), ...providers],
+    });
     manager = TestBed.inject(SplitWindowManager);
     registry = TestBed.inject(SplitContainerRegistry);
     engine = TestBed.inject(AngularSplitEngine);
@@ -220,7 +226,7 @@ describe('modes and animations', () => {
       root.style.setProperty('overflow-y', 'scroll', 'important');
       registry.registerContainer('a', hostEl(), {
         mode: 'dialog',
-        animation: fn,
+        animationEngine: fn,
         scrollLock: 'window',
       });
       const oldest = manager.open(Tab);
@@ -615,7 +621,7 @@ describe('modes and animations', () => {
       registry.registerContainer('a', host, {
         mode: 'push',
         size: '200px',
-        animation: fn,
+        animationEngine: fn,
       });
       manager.open(Tab, { containerKey: 'a' });
       expect(calls).toHaveLength(1);
@@ -639,58 +645,48 @@ describe('modes and animations', () => {
       ]);
     });
 
-    it('each phase gets its own settings: show and hide over the shared options', async () => {
+    it('gives each descriptor its own timing and replaces defaults', async () => {
       setup({
-        containerDefaults: { animation: { duration: 100, hide: { preset: 'fade' } } },
+        containerDefaults: { animation: fadeAnim({ show: { duration: 90 } }) },
       });
       const { calls, fn, finish } = controlledEngine();
       registry.registerContainer('a', hostEl(), {
         mode: 'overlay',
         side: 'left',
         closeWhenEmpty: true,
+        animationEngine: fn,
         animation: {
-          engine: fn,
-          easing: spring(),
-          show: { preset: 'scale', scale: 1.1 },
-          hide: { origin: 'bottom', distance: 24, preset: 'slide' },
+          show: scaleOnShowAnim({ from: 1.1, duration: 100, easing: spring() }),
+          hide: slideOnHideAnim({ origin: 'bottom', distance: 24, duration: 160 }),
         },
       });
       const ref = manager.open(Tab, { containerKey: 'a' });
-      expect(calls[0].options).toEqual({
-        preset: 'scale',
-        duration: 100,
-        easing: spring(),
-        delay: undefined,
-        origin: 'center',
-        distance: '100%',
-        scale: 1.1,
-        respectReducedMotion: true,
-      });
+      expect(calls[0].options).toMatchObject({ preset: 'scale', duration: 100, easing: spring() });
       await finish();
       void ref.close();
       expect(calls[1].phase).toBe('hide');
-      expect(calls[1].options).toMatchObject({
-        preset: 'slide',
-        duration: 100,
-        origin: 'bottom',
-        distance: 24,
-      });
+      expect(calls[1].options).toMatchObject({ preset: 'slide', duration: 160 });
       await finish();
     });
 
     it('the default origin of a slide is the container side', () => {
       const { calls, fn } = controlledEngine();
-      registry.registerContainer('a', hostEl(), { mode: 'overlay', side: 'top', animation: fn });
+      registry.registerContainer('a', hostEl(), {
+        mode: 'overlay',
+        side: 'top',
+        animation: 'slide',
+        animationEngine: fn,
+      });
       manager.open(Tab, { containerKey: 'a' });
       expect(calls[0].options).toMatchObject({ preset: 'slide', origin: 'top' });
     });
 
     it('invalid animation options throw on registration', () => {
       expect(() =>
-        registry.registerContainer('a', hostEl(), { animation: { show: { scale: 0 } } }),
+        registry.registerContainer('a', hostEl(), { animation: { show: { scale: 0 } } as never }),
       ).toThrow(SplitInvalidOptionError);
       expect(() =>
-        registry.registerContainer('b', hostEl(), { animation: { origin: 'middle' as never } }),
+        registry.registerContainer('b', hostEl(), { animation: { origin: 'middle' } as never }),
       ).toThrow(/animation\.origin/);
     });
 
@@ -706,11 +702,12 @@ describe('modes and animations', () => {
       window.matchMedia = (() => ({ matches: true })) as never;
       try {
         const { calls, fn } = controlledEngine();
-        registry.registerContainer('a', hostEl(), { animation: fn });
+        registry.registerContainer('a', hostEl(), { animationEngine: fn });
         manager.open(Tab, { containerKey: 'a' });
         expect(calls).toHaveLength(0);
         registry.registerContainer('b', hostEl(), {
-          animation: { engine: fn, respectReducedMotion: false },
+          animationEngine: fn,
+          animation: fadeOnShowAnim({ respectReducedMotion: false }),
         });
         manager.open(Tab, { containerKey: 'b' });
         expect(calls).toHaveLength(1);
@@ -725,7 +722,7 @@ describe('modes and animations', () => {
       const host = hostEl();
       registry.registerContainer('a', host, {
         mode: 'overlay',
-        animation: { duration: 5000 },
+        animation: slideAnim({ show: { duration: 5000 }, hide: { duration: 5000 } }),
         closeWhenEmpty: true,
       });
       const ref = manager.open(Tab, { containerKey: 'a' });
@@ -754,7 +751,8 @@ describe('modes and animations', () => {
     it('the CSS engine ends at once with zero duration', () => {
       setup({ animationEngines: { css: () => new CssSplitAnimationEngine() } });
       registry.registerContainer('a', hostEl(), {
-        animation: { engine: 'css', preset: 'fade', duration: 0 },
+        animationEngine: 'css',
+        animation: fadeOnShowAnim({ duration: 0 }),
       });
       manager.open(Tab, { containerKey: 'a' });
       expect(engine.isTransitioning('a')).toBe(false);
@@ -766,7 +764,8 @@ describe('modes and animations', () => {
         mode: {
           onOpen: (ctx) => ctx.styles.set(ctx.elements.shell, 'transition-duration', '5000ms'),
         },
-        animation: { engine: MyCssEngine },
+        animationEngine: MyCssEngine,
+        animation: 'slide',
       });
       manager.open(Tab, { containerKey: 'a' });
       expect(shell('a').classList).toContain('my-showing');
@@ -790,7 +789,8 @@ describe('modes and animations', () => {
         registry.registerContainer('a', host, {
           mode: 'push',
           size: '200px',
-          animation: { engine: 'keyframes', duration: 50, preset: 'slide' },
+          animationEngine: 'keyframes',
+          animation: slideAnim({ show: { duration: 50 } }),
         });
         manager.open(Tab, { containerKey: 'a' });
         expect(animations.map((a) => a.el)).toEqual([shell('a'), host]);
@@ -812,7 +812,7 @@ describe('modes and animations', () => {
       const { fn, finish } = controlledEngine();
       registry.registerContainer('a', hostEl(), {
         mode: 'overlay',
-        animation: fn,
+        animationEngine: fn,
         closeWhenEmpty: true,
       });
       const first = manager.open(Tab, { containerKey: 'a', title: 'First' });
@@ -854,7 +854,7 @@ describe('modes and animations', () => {
       const { calls, fn, finish } = controlledEngine();
       const events: string[] = [];
       manager.containerTransitions.subscribe((e) => events.push(`${e.phase}:${e.state}`));
-      registry.registerContainer('a', hostEl(), { animation: fn, closeWhenEmpty: true });
+      registry.registerContainer('a', hostEl(), { animationEngine: fn, closeWhenEmpty: true });
       const first = manager.open(Tab, { containerKey: 'a' });
       await finish();
       void first.close();
@@ -871,7 +871,7 @@ describe('modes and animations', () => {
 
     it('unregistering during a hide destroys the deferred tab', async () => {
       const { fn, finish } = controlledEngine();
-      registry.registerContainer('a', hostEl(), { animation: fn, closeWhenEmpty: true });
+      registry.registerContainer('a', hostEl(), { animationEngine: fn, closeWhenEmpty: true });
       const ref = manager.open(Tab, { containerKey: 'a' });
       await finish();
       void ref.close();
@@ -884,9 +884,9 @@ describe('modes and animations', () => {
 
     it('uses the first registered engine, a chosen one, or noop with none', () => {
       setup({ animationEngines: { first: new First(), second: () => new Second() } });
-      registry.registerContainer('a', hostEl(), { animation: true });
-      registry.registerContainer('b', hostEl(), { animation: { engine: 'second' } });
-      registry.registerContainer('c', hostEl(), { animation: { engine: 'none' } });
+      registry.registerContainer('a', hostEl(), { animation: 'slide' });
+      registry.registerContainer('b', hostEl(), { animationEngine: 'second' });
+      registry.registerContainer('c', hostEl(), { animationEngine: 'none' });
       manager.open(Tab, { containerKey: 'a' });
       manager.open(Tab, { containerKey: 'b' });
       manager.open(Tab, { containerKey: 'c' });
@@ -900,10 +900,10 @@ describe('modes and animations', () => {
         expect(engines.names()).toEqual([]);
         // Names are not checked on registration: the engine may come later.
         registry.registerContainer('a', hostEl(), {
-          animation: { engine: 'later' },
+          animationEngine: 'later',
           closeWhenEmpty: true,
         });
-        registry.registerContainer('b', hostEl(), { animation: true, closeWhenEmpty: true });
+        registry.registerContainer('b', hostEl(), { animation: 'slide', closeWhenEmpty: true });
         const a1 = manager.open(Tab, { containerKey: 'a' });
         const b1 = manager.open(Tab, { containerKey: 'b' });
         expect(Named.used).toEqual([]);
@@ -937,7 +937,7 @@ describe('modes and animations', () => {
       const engines = TestBed.inject(SplitAnimationEngineRegistry);
       expect(engines).toBeInstanceOf(SplitAnimationEngineRegistry);
       expect(engines.names()).toEqual(['second', 'first']);
-      registry.registerContainer('a', hostEl(), { animation: true });
+      registry.registerContainer('a', hostEl(), { animation: 'slide' });
       manager.open(Tab, { containerKey: 'a' });
       expect(Named.used).toEqual(['Second:a']);
     });
@@ -955,17 +955,17 @@ describe('modes and animations', () => {
         },
         [{ provide: ENGINE_NAME, useValue: 'from-di' }],
       );
-      registry.registerContainer('a', hostEl(), { animation: true });
-      registry.registerContainer('b', hostEl(), { animation: { engine: 'named' } });
+      registry.registerContainer('a', hostEl(), { animation: 'slide' });
+      registry.registerContainer('b', hostEl(), { animationEngine: 'named' });
       manager.open(Tab, { containerKey: 'a' });
       manager.open(Tab, { containerKey: 'b' });
       expect(runs).toBe(1);
       expect(Named.used).toEqual(['from-di:a', 'from-di:b']);
     });
 
-    it('an engine class given as animation.engine is created in an injection context', () => {
+    it('an engine class given as animationEngine is created in an injection context', () => {
       setup(undefined, [{ provide: ENGINE_NAME, useValue: 'class-di' }]);
-      registry.registerContainer('a', hostEl(), { animation: { engine: InjectingEngine } });
+      registry.registerContainer('a', hostEl(), { animationEngine: InjectingEngine });
       manager.open(Tab, { containerKey: 'a' });
       expect(Named.used).toEqual(['class-di:a']);
     });
@@ -974,7 +974,7 @@ describe('modes and animations', () => {
       setup(
         {
           animationEngines: { first: new First() },
-          containerDefaults: { animation: { engine: 'second' } },
+          containerDefaults: { animationEngine: 'second' },
         },
         [provideSplitAnimationEngines({ second: () => new Second() })],
       );
@@ -988,7 +988,7 @@ describe('modes and animations', () => {
       manager.containerTransitions.subscribe((e) =>
         events.push(`${e.phase}:${e.state}${e.progress === undefined ? '' : ':' + e.progress}`),
       );
-      registry.registerContainer('a', hostEl(), { animation: true }); // nothing registered
+      registry.registerContainer('a', hostEl(), { animation: 'slide' }); // nothing registered
       manager.open(Tab, { containerKey: 'a' });
       expect(engine.isTransitioning('a')).toBe(false);
       expect(events).toEqual(['show:start', 'show:running', 'show:running:1', 'show:done']);

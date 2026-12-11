@@ -1,5 +1,4 @@
 import {
-  mergeAnimation,
   type SplitAnimationFrame,
   type SplitAnimationInput,
   type SplitContainerElements,
@@ -50,6 +49,7 @@ export interface SplitModeSettings<T = any> extends Pick<
   | 'canMovePanel'
   | 'canMoveContent'
   | 'gestures'
+  | 'animationEngine'
 > {
   /** Positioning of the dialog layout. */
   position?: SplitContainerPosition;
@@ -104,7 +104,7 @@ export interface SplitModeResolveContext {
  *
  * ```ts
  * class DrawerMode extends OverlaySplitContainerMode {
- *   override settings() { return { panelClass: 'drawer', animation: { duration: 300 } }; }
+ *   override settings() { return { panelClass: 'drawer', animation: 'slide' }; }
  * }
  * ```
  *
@@ -456,6 +456,7 @@ const SETTING_KEYS = [
   'size',
   'pushTarget',
   'animation',
+  'animationEngine',
   'hostClass',
   'panelClass',
   'backdropClass',
@@ -493,7 +494,7 @@ export function pickModeSettings<T = any>(source: object | null | undefined): Sp
 
 /**
  * Merges settings, later layers first: scalars are replaced, classes are added and
- * animation options are merged key by key.
+ * backdrop options merge by field.
  */
 export function mergeModeSettings<T = any>(
   ...layers: SplitModeSettings<T>[]
@@ -509,7 +510,6 @@ export function mergeModeSettings<T = any>(
       hostClass,
       panelClass,
       backdropClass,
-      animation,
       ...options
     } = pickModeSettings(layer);
     Object.assign(result, options);
@@ -539,9 +539,6 @@ export function mergeModeSettings<T = any>(
       const list = (v: SplitClassInput | undefined) =>
         v === undefined ? [] : typeof v === 'string' ? [v] : [...v];
       result[key] = [...list(previous), ...list(value)];
-    }
-    if (animation !== undefined) {
-      result.animation = mergeAnimation(result.animation, animation);
     }
   }
   return result;

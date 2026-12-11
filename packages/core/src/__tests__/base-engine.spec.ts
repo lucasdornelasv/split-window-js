@@ -13,6 +13,8 @@ import {
 import { SplitInvalidOptionError } from '../errors/errors.js';
 import type { ContainerState } from '../model/types.js';
 import { SplitContainerRegistry } from '../registry/split-container-registry.js';
+import { animationPhase } from '../animation/animation-descriptor.js';
+import { slideAnim } from '../animations/slide.js';
 import { flush, host, type Host } from './helpers.js';
 
 /** Engine with in-memory rendering, to test the transitions of the base class. */
@@ -75,7 +77,10 @@ class MemoryEngine extends BaseSplitWindowEngine<string, Host, unknown, string> 
   protected override prefersReducedMotion(): boolean {
     return this.reduced;
   }
-  protected transitionPlan(): SplitTransitionPlan<string> | null {
+  protected transitionPlan(
+    _container: ContainerState<Host>,
+    phase: 'show' | 'hide',
+  ): SplitTransitionPlan<string> | null {
     if (!this.animation) return null;
     const frame = {
       rect: { x: 0, y: 0, width: 1, height: 1 },
@@ -85,6 +90,7 @@ class MemoryEngine extends BaseSplitWindowEngine<string, Host, unknown, string> 
     };
     return {
       engine: this.animation,
+      descriptor: animationPhase(slideAnim(), phase),
       context: {
         layout: 'overlay',
         side: 'right',

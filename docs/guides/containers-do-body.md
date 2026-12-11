@@ -13,9 +13,11 @@ Com `mode: 'dialog'`, a chave continua identificando o container, e `position.ho
 ## Exemplo
 
 ```ts
+import { slideAnim } from '@split-window/core/animations/slide';
+
 provideSplitWindows({
   bodyContainers: true, // body-right as the default, plus body-dialog
-  containerDefaults: { body: { mode: 'push', animation: true } },
+  containerDefaults: { body: { mode: 'push', animation: slideAnim() } },
 });
 ```
 
@@ -44,7 +46,7 @@ registry.useBodyContainers({
 ```ts
 registry.useBodyContainers({
   // push: the page gets padding-right while the panel is open; animated
-  right: { size: '360px', mode: 'push', animation: true },
+  right: { size: '360px', mode: 'push', animation: slideAnim() },
   default: 'right',
 });
 ```

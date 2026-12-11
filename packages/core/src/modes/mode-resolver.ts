@@ -10,11 +10,9 @@ import {
 } from '../model/types.js';
 import { validateContainerOptions } from '../model/validation.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
-import {
-  normalizeAnimation,
-  resolveAnimation,
-  type SplitAnimationPhases,
-  type SplitAnimationOptions,
+import type {
+  SplitAnimationEngineInput,
+  SplitAnimationInput,
 } from '../animation/animation-engine.js';
 import { toClassList, type SplitStyledElement } from '../utils/dom.js';
 import {
@@ -82,9 +80,9 @@ export interface SplitResolvedMode<T extends SplitStyledElement = any, D = any> 
    * for the first registered one. Resolved by `SplitAnimationEngineRegistry` on each
    * transition, so engines registered later count.
    */
-  readonly engine: SplitAnimationOptions<T>['engine'];
-  /** Settings of the show and of the hide. */
-  readonly animation: SplitAnimationPhases;
+  readonly engine: SplitAnimationEngineInput<T> | undefined;
+  /** Registered name or descriptor selection evaluated for each phase. */
+  readonly animation: SplitAnimationInput<T> | undefined;
 }
 
 const isLayout = (value: unknown): value is SplitContainerLayout =>
@@ -291,9 +289,7 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
     if (kind === 'body' || layout === 'overlay' || layout === 'dialog')
       size ??= this.config.bodySize;
     if (layout === 'inline' && kind === 'custom') size = null;
-    const animationInput = settings.animation;
-    const animation = normalizeAnimation(animationInput);
-    const phases = resolveAnimation(animationInput, { layout, kind, side });
+    const { animation, animationEngine } = settings;
     const input = settings.backdrop ?? layout === 'dialog';
     const backdrop =
       input === false
@@ -323,9 +319,9 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
       hostClass: toClassList(settings.hostClass),
       panelClass: toClassList(settings.panelClass),
       backdropClass: toClassList(settings.backdropClass),
-      animated: animation.enabled === true,
-      engine: animation.engine,
-      animation: phases,
+      animated: animation !== false && (animation !== undefined || animationEngine !== undefined),
+      engine: animationEngine,
+      animation,
     };
   }
 

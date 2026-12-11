@@ -17,26 +17,31 @@ Cada container pode ser ativado ou desativado, escolhido como padrão e editado 
 
 As opções de abertura valem para o próximo `open()`. A tela mostra o código equivalente, pronto para copiar, com só as opções diferentes do padrão da biblioteca. Os erros (`SplitInvalidOptionError`, `SplitContainerFullError`...) aparecem na própria página.
 
-As opções globais do `provideSplitWindows()` (`labels`, `bodySize`, `containerDefaults`, `animationEngines`, `modes`...) só valem na inicialização. Por isso o código mostra a configuração do app de demonstração, que registra os motores `css` e `keyframes` (os dois com o preset próprio `pop`, de [pop-preset.ts](../../apps/demo-angular/src/app/shared/pop-preset.ts)) e o modo `drawer`. Ao selecionar `dialogo-demo` num container ativo, o código também inclui a definição desse modo.
+As opções globais do `provideSplitWindows()` (`labels`, `bodySize`, `containerDefaults`, `animationEngines`, `modes`...) só valem na inicialização. Por isso o código mostra a configuração do app de demonstração, que registra os motores `css` e `keyframes` e o modo `drawer`. O gerador importa as fábricas usadas em cada fase. Ao selecionar `dialogo-demo` num container ativo, o código também inclui a definição desse modo.
 
 ## Exemplo
 
 Com os valores iniciais (`esquerdo`, `body-right` e `body-dialog` ativos), o código gerado é:
 
 ```ts
+import { provideSplitWindows } from '@split-window/angular';
+import { CssSplitAnimationEngine } from '@split-window/css-animation';
+import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';
+import { slideAnim } from '@split-window/core/animations/slide';
+
 // app.config.ts of the demo (global options are set at startup)
 provideSplitWindows({
   bodyContainers: true,
   animationEngines: {
-    css: new CssSplitAnimationEngine().addPreset('pop', POP_CSS_PRESET),
-    keyframes: new KeyframesSplitAnimationEngine().addPreset('pop', POP_KEYFRAMES_PRESET),
+    css: new CssSplitAnimationEngine(),
+    keyframes: new KeyframesSplitAnimationEngine(),
   },
   modes: {
     drawer: {
       extends: 'overlay',
       size: '300px',
       panelClass: 'demo-drawer',
-      animation: { preset: 'slide', duration: 260 },
+      animation: slideAnim({ show: { duration: 260 }, hide: { duration: 260 } }),
     },
   },
 });
@@ -82,25 +87,26 @@ const ref = manager.open(NoteTabComponent, {
 Ligando a animação do `body-right` com o motor `css`, 300 ms nas duas fases, abertura com `fade` e `spring()`, e fechamento com `slide` descendo 40px, o código do body fica assim (com o import dos easings no topo):
 
 ```ts
-import { spring } from '@split-window/angular';
+import { provideSplitWindows, spring } from '@split-window/angular';
+import { fadeOnShowAnim } from '@split-window/core/animations/fade';
+import { slideAnim, slideOnHideAnim } from '@split-window/core/animations/slide';
 
 // ...
 
 registry.useBodyContainers({
   right: {
     animation: {
-      engine: 'css',
-      duration: 300,
-      show: {
-        preset: 'fade',
+      show: fadeOnShowAnim({
+        duration: 300,
         easing: spring(),
-      },
-      hide: {
-        preset: 'slide',
+      }),
+      hide: slideOnHideAnim({
+        duration: 300,
         origin: 'bottom',
         distance: 40,
-      },
+      }),
     },
+    animationEngine: 'css',
   },
   dialog: true,
 });
@@ -139,10 +145,10 @@ O campo `name` define como o destino aparece no menu de três pontos. O menu tra
 | Opções     | size                                                                | `size`                                                                       |
 | Opções     | maxTabs, onFull, onReject                                           | `maxTabs`, `onFull`, `onReject` (estratégias pré-definidas)                  |
 | Opções     | closeWhenEmpty                                                      | `closeWhenEmpty` (padrão `true` no body e em `dialog`)                       |
-| Opções     | animation, animation.engine                                         | `animation: true` ou `{ engine, ... }`                                       |
-| Opções     | animation.show / animation.hide: preset, duration, delay            | `show`/`hide` (iguais nas duas fases: no topo de `animation`)                |
+| Opções     | animation, animationEngine                                          | `animation` com as fases e `animationEngine` com a escolha do motor          |
+| Opções     | animation.show / animation.hide: preset, duration, delay            | Uma chamada de fábrica por fase (`show` e `hide`)                            |
 | Opções     | easing (por fase)                                                   | `SPLIT_EASINGS.*`, `spring()`, `cubicBezier([...])`                          |
-| Opções     | origin, distance (slide), scale (scale)                             | `origin`, `distance`, `scale`                                                |
+| Opções     | origin, distance (slide), scale (scale)                             | `origin`, `distance` e os fatores `from`/`to` de `scale`                     |
 | Opções     | panelClass                                                          | `panelClass` (ex.: `demo-drawer`)                                            |
 | Opções     | backdrop, visible, viewport, blockOutsideClick, closeOnOutsideClick | `backdrop` (todos os modos)                                                  |
 | Opções     | expand, expand.maxWidth, expand.margin, expand.align                | `expand: false` ou `{ maxWidth, margin, align }`                             |
@@ -159,8 +165,8 @@ O campo `name` define como o destino aparece no menu de três pontos. O menu tra
 - O estado e as funções que geram as opções e o código ficam em [playground.model.ts](../../apps/demo-angular/src/app/pages/playground.model.ts): `containerOptions(key, config)`, `bodyConfig(state)`, `openOptions(state)` e `playgroundCode(state)`.
 - `mode: 'inline'` fica desabilitado nos containers do body, que não aceitam esse layout.
 - Desativar o container padrão faz o padrão voltar ao automático.
-- O campo `preset` traz os prontos e o `pop`, preset próprio registrado com `addPreset` nos dois motores do app.
-- Cada fase tem o seu bloco (`animation.show`, `animation.hide` e `animation.attention`). O playground mostra `origin` para `slide`, `scale`, `pulse`, `collapse` e `pop`, inclusive quando o modo fornece o preset. Em `push` da página, `collapse` usa a borda do host durante a abertura e o fechamento. `distance` aparece apenas para `slide` e `scale` apenas para `scale`. Pontos inválidos em `cubicBezier([...])` mostram o `SplitInvalidOptionError` de `animation.<fase>.easing`.
+- O campo `preset` traz os prontos e o `pop`, descriptor próprio do demo que roda nos dois motores.
+- Cada fase tem o seu bloco (`animation.show`, `animation.hide` e `animation.attention`). O playground mostra `origin` para `slide`, `scale`, `pulse`, `collapse` e `pop`, inclusive quando o modo fornece o preset. Em `push` da página, `collapse` usa a borda do host por padrão. `distance` aparece apenas para `slide` e `scale` apenas para `scale`. Pontos inválidos em `cubicBezier([...])` mostram o `SplitInvalidOptionError` de `<preset>.<fase>.easing`.
 - `expand.maxWidth` aceita só dígitos (vira número em px) ou texto em `px`, `vw`, `vh` ou `%`. Outro valor mostra o `SplitInvalidOptionError`. Se o container já estiver registrado, ele mantém a configuração anterior.
 - Com `maxTabs` e `onReject: 'throw'`, abrir além do limite mostra o `SplitContainerFullError`. Com `'cancel'`, a tela avisa que a aba foi cancelada (`ref.rejected`).
 - As funções `onFull`/`onReject` customizadas não estão no playground; veja o guia [Limite de abas](limite-de-abas.md).

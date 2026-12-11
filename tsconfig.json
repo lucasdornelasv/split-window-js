@@ -15,6 +15,7 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "paths": {
       "@split-window/core": ["./packages/core/src/index.ts"],
+      "@split-window/core/animations/*": ["./packages/core/src/animations/*.ts"],
       "@split-window/core/testing": ["./packages/core/src/testing/index.ts"],
       "@split-window/css-animation": ["./packages/css-animation/src/index.ts"],
       "@split-window/keyframes-animation": ["./packages/keyframes-animation/src/index.ts"],

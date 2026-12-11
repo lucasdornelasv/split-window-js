@@ -16,8 +16,16 @@ import {
   type SplitScrollLock,
   type SplitWindowOptions,
 } from '@split-window/angular';
-import { defaultAnimationPreset, type SplitLength } from '@split-window/core';
-import { DEMO_DIALOG_MODE } from '../shared/dialog-mode';
+import type { SplitLength } from '@split-window/core';
+import * as none from '@split-window/core/animations/none';
+import * as pulse from '@split-window/core/animations/pulse';
+import * as collapse from '@split-window/core/animations/collapse';
+import * as scale from '@split-window/core/animations/scale';
+import * as fade from '@split-window/core/animations/fade';
+import * as slide from '@split-window/core/animations/slide';
+import { DEMO_DIALOG_MODE_CODE } from '../shared/dialog-mode';
+import { slideComGiroOnAttentionAnim } from '../shared/attention-slide';
+import { popPhaseAnim } from '../shared/pop-preset';
 import { Code, literal } from '../shared/example-code';
 
 /** Containers of the playground: three of the page, the four body sides and the body dialog. */
@@ -172,17 +180,21 @@ export const isDialog = (mode: ContainerConfig['mode'], key?: ContainerKey) =>
 export const closeWhenEmptyDefault = (key: ContainerKey, mode: ContainerConfig['mode']) =>
   isBody(key) || isDialog(mode);
 
-export function phasePreset(key: ContainerKey, container: ContainerConfig, phase: Phase): string {
+type Preset = Exclude<(typeof PRESETS)[number], ''>;
+
+export function phasePreset(key: ContainerKey, container: ContainerConfig, phase: Phase): Preset {
   const { mode } = container;
   const preset = container[phase].preset;
   if (preset) return preset;
-  if (mode === 'dialogo-demo') return DEMO_DIALOG_MODE.animation[phase];
+  if (mode === 'dialogo-demo')
+    return { show: 'scale', hide: 'fade', attention: 'pulse' }[phase] as Preset;
   if (phase === 'attention') return 'pulse';
   if (mode === 'drawer') return 'slide';
   const kind = isBody(key) ? 'body' : 'custom';
   const layout =
     key === 'body-dialog' ? 'dialog' : mode || (kind === 'body' ? 'overlay' : 'inline');
-  return defaultAnimationPreset(layout, kind);
+  if (layout === 'overlay' || (layout === 'push' && kind === 'body')) return 'slide';
+  return layout === 'push' ? 'collapse' : 'fade';
 }
 
 export function phaseUsesOrigin(
@@ -191,9 +203,7 @@ export function phaseUsesOrigin(
   phase: Phase,
 ): boolean {
   const preset = phasePreset(key, container, phase);
-  if (preset === 'collapse')
-    return phase === 'attention' || isBody(key) || container.mode !== 'push';
-  return ['slide', 'scale', 'pulse', 'pop', 'slide-com-giro'].includes(preset);
+  return ['slide', 'scale', 'collapse', 'pulse', 'pop', 'slide-com-giro'].includes(preset);
 }
 
 export function emptyPhase(): PhaseConfig {
@@ -319,7 +329,6 @@ function phaseOptions(
   const p = container[phase];
   const preset = phasePreset(key, container, phase);
   const o: Record<string, unknown> = {};
-  if (p.preset) o['preset'] = p.preset;
   if (p.duration !== null) o['duration'] = p.duration;
   if (p.delay) o['delay'] = p.delay;
   const easing = easingOf(p, asCode);
@@ -328,35 +337,64 @@ function phaseOptions(
   const distance = p.distance.trim();
   if ((preset === 'slide' || preset === 'slide-com-giro') && distance)
     o['distance'] = /^\d+(\.\d+)?$/.test(distance) ? Number(distance) : distance;
-  if (preset === 'scale' && p.scale !== null) o['scale'] = p.scale;
+  if (preset === 'scale' && p.scale !== null) o[phase === 'show' ? 'from' : 'to'] = p.scale;
   return o;
 }
 
-/**
- * `animation` of a container: options equal in both phases at the top, the rest in
- * `show`/`hide` (a preset alone as a string). `true` when nothing differs from the defaults.
- */
+const phaseFactories = {
+  show: {
+    slide: slide.slideOnShowAnim,
+    fade: fade.fadeOnShowAnim,
+    scale: scale.scaleOnShowAnim,
+    collapse: collapse.collapseOnShowAnim,
+    pulse: pulse.pulseOnShowAnim,
+    none: none.noneOnShowAnim,
+  },
+  hide: {
+    slide: slide.slideOnHideAnim,
+    fade: fade.fadeOnHideAnim,
+    scale: scale.scaleOnHideAnim,
+    collapse: collapse.collapseOnHideAnim,
+    pulse: pulse.pulseOnHideAnim,
+    none: none.noneOnHideAnim,
+  },
+  attention: {
+    slide: slide.slideOnAttentionAnim,
+    fade: fade.fadeOnAttentionAnim,
+    scale: scale.scaleOnAttentionAnim,
+    collapse: collapse.collapseOnAttentionAnim,
+    pulse: pulse.pulseOnAttentionAnim,
+    none: none.noneOnAttentionAnim,
+  },
+};
+
 function animationOptions(key: ContainerKey, c: ContainerConfig, asCode: boolean): unknown {
-  const settings = (phase: Phase) => phaseOptions(key, c, phase, asCode);
-  const show = settings('show');
-  const hide = settings('hide');
   const animation: Record<string, unknown> = {};
-  if (c.engine) animation['engine'] = c.engine;
-  if (!c.attentionEnabled && c.mode !== 'dialogo-demo') {
-    for (const option of Object.keys(show)) {
-      if (option in hide && JSON.stringify(show[option]) === JSON.stringify(hide[option])) {
-        animation[option] = show[option];
-        delete show[option];
-        delete hide[option];
+  for (const phase of PHASES) {
+    if (phase === 'attention' && !c.attentionEnabled) continue;
+    const preset = phasePreset(key, c, phase);
+    const timing = phaseOptions(key, c, phase, asCode);
+    const options = preset !== 'none' && Object.keys(timing).length ? literal(timing) : '';
+    if (preset === 'pop') {
+      animation[phase] = asCode
+        ? new Code(`popPhaseAnim('${phase}'${options ? `, ${options}` : ''})`)
+        : popPhaseAnim(phase, timing);
+    } else if (preset === 'slide-com-giro') {
+      if (phase === 'attention') {
+        animation[phase] = asCode
+          ? new Code(`slideComGiroOnAttentionAnim(${options})`)
+          : slideComGiroOnAttentionAnim(timing);
       }
+    } else {
+      const suffix = phase[0].toUpperCase() + phase.slice(1);
+      animation[phase] = asCode
+        ? new Code(`${preset}On${suffix}Anim(${options})`)
+        : preset === 'none'
+          ? phaseFactories[phase].none()
+          : phaseFactories[phase][preset](timing);
     }
   }
-  const phase = (p: Record<string, unknown>) =>
-    Object.keys(p).length === 1 && p['preset'] ? p['preset'] : p;
-  if (Object.keys(show).length) animation['show'] = phase(show);
-  if (Object.keys(hide).length) animation['hide'] = phase(hide);
-  if (c.attentionEnabled) animation['attention'] = phase(settings('attention'));
-  return Object.keys(animation).length ? animation : true;
+  return animation;
 }
 
 /**
@@ -424,8 +462,10 @@ export function containerOptions(
     );
     if (Object.keys(position).length) o.position = position;
   }
-  if (c.animation)
+  if (c.animation) {
     o.animation = animationOptions(key, c, asCode) as SplitContainerOptions['animation'];
+    if (c.engine) o.animationEngine = c.engine;
+  }
   if (c.panelClass) o.panelClass = c.panelClass;
   if (c.backdrop !== undefined) o.backdrop = c.backdrop;
   if (c.scrollLock !== undefined) o.scrollLock = c.scrollLock;
@@ -492,32 +532,18 @@ export function playgroundCode(s: PlaygroundState): string {
     '// app.config.ts of the demo (global options are set at startup)',
     'provideSplitWindows({',
     '  bodyContainers: true,',
-    '  animationEngines: {',
-    "    css: new CssSplitAnimationEngine().addPreset('pop', POP_CSS_PRESET),",
-    "    keyframes: new KeyframesSplitAnimationEngine().addPreset('pop', POP_KEYFRAMES_PRESET),",
-    '  },',
-    ...(CONTAINER_KEYS.some((key) => {
-      const container = s.containers[key];
-      return (
-        container.enabled &&
-        container.animation &&
-        container.attentionEnabled &&
-        container.attention.preset === 'slide-com-giro'
-      );
-    })
-      ? ["  animations: { 'slide-com-giro': SLIDE_COM_GIRO },"]
-      : []),
+    '  animationEngines: { css: new CssSplitAnimationEngine(), keyframes: new KeyframesSplitAnimationEngine() },',
     '  modes: {',
     '    drawer: {',
     "      extends: 'overlay',",
     "      size: '300px',",
     "      panelClass: 'demo-drawer',",
-    "      animation: { preset: 'slide', duration: 260 },",
+    '      animation: slideAnim({ show: { duration: 260 }, hide: { duration: 260 } }),',
     '    },',
     ...(CONTAINER_KEYS.some(
       (key) => s.containers[key].enabled && s.containers[key].mode === 'dialogo-demo',
     )
-      ? [`    'dialogo-demo': ${literal(DEMO_DIALOG_MODE, '    ')},`]
+      ? [`    'dialogo-demo': ${literal(DEMO_DIALOG_MODE_CODE, '    ')},`]
       : []),
     '  },',
     '});',
@@ -560,9 +586,31 @@ export function playgroundCode(s: PlaygroundState): string {
   ]
     .filter(([, pattern]) => (pattern as RegExp).test(code))
     .map(([name]) => name);
-  return helpers.length
-    ? `import { ${helpers.join(', ')} } from '@split-window/angular';\n\n${code}`
-    : code;
+  const imports = [
+    'import { provideSplitWindows' +
+      (helpers.length ? `, ${helpers.join(', ')}` : '') +
+      " } from '@split-window/angular';",
+    "import { CssSplitAnimationEngine } from '@split-window/css-animation';",
+    "import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';",
+  ];
+  for (const preset of ['slide', 'fade', 'scale', 'collapse', 'pulse', 'none']) {
+    const factories = [
+      ...new Set(
+        Array.from(
+          code.matchAll(new RegExp(`\\b(${preset}(?:On(?:Show|Hide|Attention))?Anim)\\(`, 'g')),
+          (match) => match[1],
+        ),
+      ),
+    ];
+    if (factories.length)
+      imports.push(
+        `import { ${factories.join(', ')} } from '@split-window/core/animations/${preset}';`,
+      );
+  }
+  if (code.includes('popPhaseAnim(')) imports.push("import { popPhaseAnim } from './pop-preset';");
+  if (code.includes('slideComGiroOnAttentionAnim('))
+    imports.push("import { slideComGiroOnAttentionAnim } from './attention-slide';");
+  return `${imports.join('\n')}\n\n${code}`;
 }
 
 export const PLAYGROUND_SCENARIOS: readonly {

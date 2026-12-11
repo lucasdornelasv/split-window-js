@@ -3,22 +3,19 @@ import {
   NoopSplitAnimationEngine,
   SplitAnimationEngine,
   FunctionSplitAnimationEngine,
-  defaultAnimationPreset,
   defaultEasing,
   isAnimationEngine,
   isAnimationEngineClass,
-  mergeAnimation,
-  normalizeAnimation,
   collapseReveal,
-  isBuiltInAnimationPreset,
-  presetAnimatesSizes,
-  resolveAnimation,
   scaleTransformOrigin,
   slideTransform,
   validateAnimation,
+  validateAnimationEngine,
   type SplitAnimationContext,
 } from '../animation/animation-engine.js';
 import { SPLIT_EASINGS, spring } from '../animation/easing.js';
+
+import { fadeOnShowAnim } from '../animations/fade.js';
 
 class CustomEngine extends SplitAnimationEngine {
   override animate(): void {}
@@ -56,107 +53,10 @@ describe('animation engines', () => {
     expect(isAnimationEngineClass(new CustomEngine())).toBe(false);
   });
 
-  it('normalizes every animation input to options', () => {
-    const engine = new CustomEngine();
-    const fn = () => undefined;
-    expect(normalizeAnimation(undefined)).toEqual({});
-    expect(normalizeAnimation(true)).toEqual({ enabled: true });
-    expect(normalizeAnimation(false)).toEqual({ enabled: false });
-    expect(normalizeAnimation('none')).toEqual({ enabled: false });
-    expect(normalizeAnimation('fade')).toEqual({ enabled: true, preset: 'fade' });
-    expect(normalizeAnimation(engine)).toEqual({ enabled: true, engine });
-    expect(normalizeAnimation(CustomEngine)).toEqual({ enabled: true, engine: CustomEngine });
-    expect(normalizeAnimation(fn)).toEqual({ enabled: true, engine: fn });
-    expect(normalizeAnimation({ duration: 100 })).toEqual({ enabled: true, duration: 100 });
-    expect(normalizeAnimation({ enabled: false, duration: 100 })).toEqual({
-      enabled: false,
-      duration: 100,
-    });
-  });
-
-  it('merges inputs, the second winning key by key', () => {
-    expect(mergeAnimation({ duration: 100, preset: 'slide' }, 'fade')).toEqual({
-      enabled: true,
-      duration: 100,
-      preset: 'fade',
-    });
-    expect(mergeAnimation(true, false)).toEqual({ enabled: false });
-    expect(mergeAnimation(undefined, undefined)).toEqual({});
-  });
-
-  it('normalizes and merges the phases; a shared option of a higher layer wins', () => {
-    expect(normalizeAnimation({ show: 'fade', hide: { preset: 'slide' } })).toEqual({
-      enabled: true,
-      show: { preset: 'fade' },
-      hide: { preset: 'slide' },
-    });
-    expect(mergeAnimation({ hide: 'fade', duration: 100 }, { show: { scale: 1.2 } })).toEqual({
-      enabled: true,
-      duration: 100,
-      show: { scale: 1.2 },
-      hide: { preset: 'fade' },
-    });
-    // The container's preset replaces the default of the hide phase.
-    expect(mergeAnimation({ hide: 'fade' }, 'slide')).toEqual({ enabled: true, preset: 'slide' });
-    expect(mergeAnimation({ hide: { preset: 'fade', duration: 50 } }, 'slide')).toEqual({
-      enabled: true,
-      preset: 'slide',
-      hide: { duration: 50 },
-    });
-  });
-
-  it('resolves the settings of each phase with the defaults', () => {
-    const target = { layout: 'overlay', kind: 'body', side: 'right' } as const;
-    const phases = resolveAnimation(
-      {
-        duration: 300,
-        easing: SPLIT_EASINGS.ease,
-        show: 'fade',
-        hide: { preset: 'scale', scale: 1.1, origin: 'top' },
-      },
-      target,
-    );
-    expect(phases.show).toEqual({
-      preset: 'fade',
-      duration: 300,
-      easing: SPLIT_EASINGS.ease,
-      delay: undefined,
-      origin: 'right',
-      distance: '100%',
-      scale: 0.9,
-      respectReducedMotion: true,
-    });
-    expect(phases.hide).toMatchObject({ preset: 'scale', scale: 1.1, origin: 'top' });
-    expect(resolveAnimation(true, target).attention).toBeUndefined();
-    const attention = mergeAnimation(
-      { attention: { delay: 20 } },
-      { preset: 'fade', duration: 350 },
-    );
-    expect(resolveAnimation(attention, target).attention).toMatchObject({
-      preset: 'pulse',
-      origin: 'center',
-      duration: 350,
-      delay: 20,
-    });
-    expect(() => validateAnimation('animation', { attention: { duration: -1 } })).toThrow(
-      'animation.attention.duration',
-    );
-    expect(resolveAnimation(true, target).hide).toMatchObject({ preset: 'slide', origin: 'right' });
-    expect(resolveAnimation('scale', target).show.origin).toBe('center');
-    expect(
-      resolveAnimation({ show: { preset: 'pop', origin: 'center' } }, target).show.origin,
-    ).toBe('center');
+  it('uses a distinct default easing for each phase', () => {
+    expect(defaultEasing('show')).toBe(SPLIT_EASINGS.decelerate);
+    expect(defaultEasing('hide')).toBe(SPLIT_EASINGS.accelerate);
     expect(defaultEasing('attention')).toBe(SPLIT_EASINGS.easeInOut);
-    expect(resolveAnimation({ origin: 'center', distance: 40 }, target).show).toMatchObject({
-      origin: 'right',
-      distance: 40,
-    });
-    expect(
-      resolveAnimation(
-        { respectReducedMotion: false },
-        { ...target, layout: 'push', kind: 'custom' },
-      ).show,
-    ).toMatchObject({ preset: 'collapse', respectReducedMotion: false });
   });
 
   it('builds the transforms of slide and scale', () => {
@@ -207,10 +107,6 @@ describe('animation engines', () => {
         properties: none,
       }),
     ).toBeNull();
-    expect(presetAnimatesSizes('slide')).toBe(true);
-    expect(presetAnimatesSizes('collapse')).toBe(true);
-    expect(presetAnimatesSizes('fade')).toBe(false);
-    expect(presetAnimatesSizes('scale')).toBe(false);
   });
 
   it('reveals collapse from the selected edge and clips only part of the shell on attention', () => {
@@ -234,58 +130,27 @@ describe('animation engines', () => {
     });
   });
 
-  it('validates the animation option', () => {
-    const ok = [
-      undefined,
-      true,
-      'scale',
-      () => undefined,
-      new CustomEngine(),
-      { show: 'fade', hide: { preset: 'slide', origin: 'bottom', distance: '2rem' } },
-      { easing: spring(), scale: 1.2, duration: 0, delay: 10, enabled: true },
-      { easing: 'ease-in' },
-      // presets added to the engine: any name
-      'zoom',
-      { preset: 'zoom', show: 'pop' },
-    ];
-    for (const value of ok) expect(() => validateAnimation('a', value)).not.toThrow();
-    const bad: [unknown, string][] = [
-      [' ', 'a'],
-      [3, 'a'],
-      [{ preset: '' }, 'a.preset'],
-      [{ preset: 3 }, 'a.preset'],
-      [{ duration: -1 }, 'a.duration'],
-      [{ delay: 'x' }, 'a.delay'],
-      [{ easing: '' }, 'a.easing'],
-      [{ easing: { type: '' } }, 'a.easing'],
-      [{ origin: 'middle' }, 'a.origin'],
-      [{ distance: -2 }, 'a.distance'],
-      [{ distance: ' ' }, 'a.distance'],
-      [{ scale: 0 }, 'a.scale'],
-      [{ enabled: 'yes' }, 'a.enabled'],
-      [{ show: 3 }, 'a.show'],
-      [{ show: ' ' }, 'a.show.preset'],
-      [{ hide: { scale: -1 } }, 'a.hide.scale'],
-    ];
-    for (const [value, option] of bad) {
-      expect(() => validateAnimation('a', value), option).toThrow(
-        expect.objectContaining({ option }),
+  it('validates animation selections and engine inputs', () => {
+    const show = fadeOnShowAnim({ easing: spring(), duration: 0, delay: 10 });
+    for (const animation of [undefined, false, 'scale', show, { show }])
+      expect(() => validateAnimation('a', animation)).not.toThrow();
+    for (const value of [undefined, 'custom', CustomEngine, new CustomEngine(), () => {}])
+      expect(() => validateAnimationEngine('engine', value)).not.toThrow();
+    for (const value of [true, ' ', 3, () => {}])
+      expect(() => validateAnimation('a', value)).toThrow(/a/);
+    expect(() => validateAnimationEngine('engine', 3)).toThrow(/engine/);
+    for (const [timing, option] of [
+      [{ duration: -1 }, 'duration'],
+      [{ delay: 'x' }, 'delay'],
+      [{ easing: '' }, 'easing'],
+      [{ respectReducedMotion: 'yes' }, 'respectReducedMotion'],
+    ] as const) {
+      expect(() => validateAnimation('a', { show: { ...show, timing } })).toThrow(
+        expect.objectContaining({ option: 'a.show.timing.' + option }),
       );
     }
-  });
-
-  it('tells the built-in presets apart from the added ones', () => {
-    for (const preset of ['slide', 'fade', 'scale', 'collapse', 'none']) {
-      expect(isBuiltInAnimationPreset(preset)).toBe(true);
-    }
-    expect(isBuiltInAnimationPreset('pop')).toBe(false);
-    expect(presetAnimatesSizes('pop')).toBe(false);
-  });
-
-  it('picks the default preset from the layout', () => {
-    expect(defaultAnimationPreset('overlay', 'custom')).toBe('slide');
-    expect(defaultAnimationPreset('push', 'body')).toBe('slide');
-    expect(defaultAnimationPreset('push', 'custom')).toBe('collapse');
-    expect(defaultAnimationPreset('inline', 'custom')).toBe('fade');
+    expect(() => validateAnimation('a', { show: { ...show, phase: 'hide' } })).toThrow(
+      /a.show.phase/,
+    );
   });
 });

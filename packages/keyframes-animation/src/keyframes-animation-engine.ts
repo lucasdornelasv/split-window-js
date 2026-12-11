@@ -1,16 +1,15 @@
 import {
-  SPLIT_ANIMATION_PRESETS,
   SplitAnimationEngine,
   SplitInvalidOptionError,
   defaultEasing,
   easingToCss,
-  isBuiltInAnimationPreset,
   resolveAnimationPlan,
   type AnimationDescriptor,
   type AnimationTrack,
   type AnimationPlayer,
   type ResolvedAnimation,
   type SplitAnimationContext,
+  type SplitAnimationPhase,
   type SplitEasingInput,
 } from '@split-window/core';
 
@@ -19,8 +18,7 @@ export type SplitKeyframesInput =
   Keyframe[] | ((ctx: SplitAnimationContext<HTMLElement>) => Keyframe[]);
 
 /**
- * A preset added to the engine (`addPreset`), picked by name in `animation.preset`,
- * `animation.show` or `animation.hide`, like the built-in ones.
+ * An engine-local preset added with `addPreset` and selected by name in `animation`.
  */
 export interface KeyframesSplitAnimationPreset {
   /** Keyframes of the shell on show. Without it, those of `hide`, played backwards. */
@@ -69,7 +67,7 @@ const camel = (property: string) =>
  *   show: [{ opacity: 0, transform: 'scale(.95)' }, { opacity: 1, transform: 'none' }],
  * });
  *
- * animation: { engine: 'keyframes', show: 'pop', hide: 'slide', duration: 250 }
+ * animation: 'pop', animationEngine: 'keyframes'
  * ```
  *
  * Extend it and override `play`, `timing` or `translateEasing` to customize execution.
@@ -86,8 +84,7 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
   }
 
   /**
-   * Adds (or replaces) a preset, picked by its name in the animation options. The names
-   * of the built-in presets are reserved.
+   * Adds or replaces a preset, which can be selected by name with this engine.
    * @returns this engine, to chain calls.
    * @throws SplitInvalidOptionError for an invalid name or preset.
    */
@@ -108,6 +105,11 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
     }
     this.presets.set(name, preset);
     return this;
+  }
+
+  override hasPreset(name: string, phase: SplitAnimationPhase): boolean {
+    const preset = this.presets.get(name);
+    return !!preset && (phase !== 'attention' || preset.attention !== undefined);
   }
 
   override play(plan: ResolvedAnimation<HTMLElement>): AnimationPlayer {
@@ -160,12 +162,12 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
 
   protected override createPlayer(
     ctx: SplitAnimationContext<HTMLElement>,
-    descriptor?: AnimationDescriptor<HTMLElement>,
+    descriptor?: AnimationDescriptor<SplitAnimationPhase, HTMLElement>,
   ): AnimationPlayer {
     const preset = !descriptor && this.presets.get(ctx.options.preset);
     const resolved = this.requireDescriptor(
       ctx,
-      descriptor ?? (preset ? this.legacyDescriptor(preset) : undefined),
+      descriptor ?? (preset ? this.legacyDescriptor(preset, ctx.phase) : undefined),
     );
     const timing = this.timing(ctx);
     const plan = resolveAnimationPlan(ctx, resolved, {
@@ -205,7 +207,8 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
   /** Adapts the original engine-local presets to the common descriptor contract. */
   private legacyDescriptor(
     preset: KeyframesSplitAnimationPreset,
-  ): AnimationDescriptor<HTMLElement> {
+    phase: SplitAnimationPhase,
+  ): AnimationDescriptor<SplitAnimationPhase, HTMLElement> {
     const describe = (ctx: SplitAnimationContext<HTMLElement>): AnimationTrack[] => {
       if (ctx.phase === 'attention')
         return [{ target: 'shell', frames: this.read(preset.attention, ctx, false) ?? [] }];
@@ -221,7 +224,7 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
       if (push) tracks.push({ target: 'pushTarget', frames: push });
       return tracks;
     };
-    return { show: describe, hide: describe, attention: describe, animateLayout: preset.sizes };
+    return { phase, describe, animateLayout: preset.sizes };
   }
 
   private read(
@@ -235,13 +238,9 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
   }
 }
 
-/** A preset name: not empty and not one of the built-in presets. */
+/** Validates the name of an explicitly registered local preset. */
 function checkPresetName(name: string): void {
-  if (typeof name !== 'string' || name.trim() === '' || isBuiltInAnimationPreset(name)) {
-    throw new SplitInvalidOptionError(
-      'presets',
-      name,
-      `nome não vazio, diferente dos presets prontos (${SPLIT_ANIMATION_PRESETS.join(', ')})`,
-    );
+  if (typeof name !== 'string' || name.trim() === '') {
+    throw new SplitInvalidOptionError('presets', name, 'nome não vazio');
   }
 }

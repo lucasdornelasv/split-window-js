@@ -1,4 +1,8 @@
 import type { Observable } from 'rxjs';
+import type {
+  SplitAnimationEngineInput,
+  SplitAnimationInput,
+} from '../animation/animation-engine.js';
 import type { SplitWindowRef } from '../manager/split-window-ref.js';
 import type {
   SplitClassInput,
@@ -271,7 +275,9 @@ export interface SplitContainerOptions<THost = unknown> {
   /** Positioning of the dialog inside the viewport or parent. */
   position?: SplitContainerPosition;
   /** Open, close, and attention animation options. */
-  animation?: unknown;
+  animation?: SplitAnimationInput<THost>;
+  /** Animation engine used by this Container. */
+  animationEngine?: SplitAnimationEngineInput<THost>;
   hostClass?: SplitClassInput;
   panelClass?: SplitClassInput;
   backdropClass?: SplitClassInput;

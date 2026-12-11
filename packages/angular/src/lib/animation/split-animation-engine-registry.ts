@@ -11,7 +11,7 @@ import { SPLIT_ANIMATION_ENGINES, type SplitAnimationEngineEntry } from '../toke
  * registers. Must run in an injection context. Registers the engines of
  * `provideSplitWindows({ animationEngines })` and `provideSplitAnimationEngines()`, in order;
  * factory entries run here, in the injection context. Engine classes given as
- * `animation.engine` are created in the same context, so they may use `inject()`.
+ * `animationEngine` are created in the same context, so they may use `inject()`.
  *
  * Use it to provide your own registry on top of the default one:
  *

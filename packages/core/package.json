@@ -16,7 +16,35 @@
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./animations/slide": {
+      "types": "./dist/animations/slide.d.ts",
+      "default": "./dist/animations/slide.js"
+    },
+    "./animations/fade": {
+      "types": "./dist/animations/fade.d.ts",
+      "default": "./dist/animations/fade.js"
+    },
+    "./animations/scale": {
+      "types": "./dist/animations/scale.d.ts",
+      "default": "./dist/animations/scale.js"
+    },
+    "./animations/collapse": {
+      "types": "./dist/animations/collapse.d.ts",
+      "default": "./dist/animations/collapse.js"
+    },
+    "./animations/pulse": {
+      "types": "./dist/animations/pulse.d.ts",
+      "default": "./dist/animations/pulse.js"
+    },
+    "./animations/none": {
+      "types": "./dist/animations/none.d.ts",
+      "default": "./dist/animations/none.js"
+    },
+    "./animations/presets": {
+      "types": "./dist/animations/presets.d.ts",
+      "default": "./dist/animations/presets.js"
+    }
   },
   "files": [
     "dist",

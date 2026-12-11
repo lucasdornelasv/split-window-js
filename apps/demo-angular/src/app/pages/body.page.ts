@@ -55,10 +55,10 @@ manager.open(NoteTabComponent);`,
     },
     push: {
       label: 'Direita empurrando',
-      config: { right: { size: '360px', mode: 'push', animation: true }, default: 'right' },
+      config: { right: { size: '360px', mode: 'push', animation: 'slide' }, default: 'right' },
       code: `registry.useBodyContainers({
   // push: the page gets padding-right while the panel is open; animated
-  right: { size: '360px', mode: 'push', animation: true },
+  right: { size: '360px', mode: 'push', animation: 'slide' },
   default: 'right',
 });`,
     },

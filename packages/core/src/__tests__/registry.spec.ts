@@ -104,7 +104,7 @@ describe('SplitContainerRegistry', () => {
     expect(() => r.registerContainer('a', host(), { pushTarget: '' })).toThrow(/pushTarget/);
     expect(() => r.registerContainer('a', host(), { mode: '' })).toThrow(/mode/);
     expect(() => r.registerContainer('a', host(), { mode: 5 as never })).toThrow(/mode/);
-    expect(() => r.registerContainer('a', host(), { animation: 0 })).toThrow(/animation/);
+    expect(() => r.registerContainer('a', host(), { animation: 0 as never })).toThrow(/animation/);
     expect(() => r.useBodyContainers({ right: { side: 'left' } as never })).toThrow(/right.side/);
     expect(() => r.useBodyContainers({ defaults: { side: 'left' } as never, right: true })).toThrow(
       /defaults.side/,
@@ -114,7 +114,7 @@ describe('SplitContainerRegistry', () => {
       side: 'left',
       size: '30vw',
       pushTarget: '#app',
-      animation: { duration: 300 },
+      animation: 'slide',
     });
     r.registerContainer('fn', host(), { mode: () => 'overlay', animation: false });
     r.useBodyContainers({ right: { mode: { layout: 'push' }, animation: 'slide' } });

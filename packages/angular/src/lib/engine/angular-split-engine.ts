@@ -31,6 +31,8 @@ import {
   resolveLength,
   SplitAnimationEngineRegistry,
   SplitAnimationDescriptorRegistry,
+  animationPhase,
+  SplitInvalidOptionError,
   SplitStyleStash,
   type ContainerState,
   type SplitAnimationEngine,
@@ -1207,13 +1209,13 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     }
     const gesture = phase === 'hide' ? this.gestureExit.get(container.key) : undefined;
     this.gestureExit.delete(container.key);
-    const engine = this.animationEngineFor(resolved);
-    if (!engine) return null;
+    const motion = this.phaseAnimation(resolved, phase);
+    if (!motion) return null;
     const { from, to } = resolved.mode.frames(ctx, phase);
     const push = resolved.layout === 'push';
     return {
-      engine,
-      descriptor: this.animationDescriptors.get(resolved.animation[phase].preset),
+      engine: motion.engine,
+      descriptor: motion.descriptor,
       context: {
         layout: resolved.layout,
         side: resolved.side,
@@ -1225,7 +1227,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
           host: push && resolved.kind === 'custom' ? axisOf(resolved.side) : null,
           push: push && resolved.kind === 'body' ? `padding-${resolved.side}` : null,
         },
-        options: resolved.animation[phase],
+        options: motion.options,
         gesture,
       },
     };
@@ -1238,14 +1240,12 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const ctx = entry?.modeCtx;
     if (!entry || !ctx) return null;
     const { resolved } = entry.display;
-    const options = resolved.animation.attention;
-    if (!options) return null;
-    const engine = this.animationEngineFor(resolved);
-    if (!engine) return null;
+    const motion = this.phaseAnimation(resolved, 'attention');
+    if (!motion) return null;
     const frame = resolved.mode.frames(ctx, 'show').to;
     return {
-      engine,
-      descriptor: this.animationDescriptors.get(options.preset),
+      engine: motion.engine,
+      descriptor: motion.descriptor,
       context: {
         layout: resolved.layout,
         side: resolved.side,
@@ -1254,7 +1254,51 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
         from: frame,
         to: frame,
         properties: { host: null, push: null },
-        options,
+        options: motion.options,
+      },
+    };
+  }
+
+  private phaseAnimation(resolved: SplitResolvedMode, phase: 'show' | 'hide' | 'attention') {
+    if (!resolved.animated || resolved.animation === false) return null;
+    const input = resolved.animation;
+    const name = typeof input === 'string' ? input : undefined;
+    const definition = typeof input === 'string' ? this.animationDescriptors.get(input) : input;
+    const descriptor = animationPhase(definition, phase);
+    if (definition && !descriptor) return null;
+    const engine = this.animationEngineFor(resolved);
+    if (!engine) return null;
+
+    if (name && !definition && !engine.hasPreset?.(name, phase)) {
+      // Engine-local presets can define only some phases; skip phases they do not support.
+      if (
+        phase === 'attention' ||
+        engine.hasPreset?.(name, 'show') ||
+        engine.hasPreset?.(name, 'hide')
+      )
+        return null;
+      this.reportError(
+        new SplitInvalidOptionError('animation', name, 'nome de uma animação registrada'),
+      );
+      return null;
+    }
+    if (
+      !input &&
+      (phase === 'attention' ||
+        !(engine.hasNativeMotion?.() ?? typeof engine.animate === 'function'))
+    )
+      return null;
+
+    return {
+      engine,
+      descriptor,
+      options: {
+        preset: name ?? descriptor?.name ?? 'custom',
+        origin: resolved.side,
+        distance: '100%',
+        scale: 0.9,
+        ...descriptor?.timing,
+        respectReducedMotion: descriptor?.timing?.respectReducedMotion ?? true,
       },
     };
   }

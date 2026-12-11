@@ -6,6 +6,7 @@ import type {
   SplitEasingInput,
 } from '@split-window/core';
 import {
+  animateTest,
   splitAnimationEngineScenarios,
   type SplitAnimationContractPreset,
   type SplitAnimationEngineDriver,
@@ -111,7 +112,7 @@ const keyframesDriver: SplitAnimationEngineDriver<HTMLElement> = {
   },
   start(engine, ctx) {
     const first = animations.length;
-    const result = engine.animate(ctx);
+    const result = animateTest(engine, ctx);
     const played = animations.slice(first);
     const role = roles(ctx);
     const tracks: SplitAnimationTrack[] = [];
@@ -201,14 +202,14 @@ function context({ options, ...patch }: ContextPatch = {}) {
 }
 
 describe('KeyframesSplitAnimationEngine: keyframes only', () => {
-  it('addPreset chains, the presets option adds them too, and built-in names are reserved', () => {
+  it('addPreset chains, the presets option adds them too, and preset names can be registered explicitly', () => {
     const show = [{ opacity: 0 }, { opacity: 1 }];
     const engine = new KeyframesSplitAnimationEngine({ presets: { a: { show } } });
     expect(engine.addPreset('b', { show }).addPreset('c', { hide: show })).toBe(engine);
     for (const name of ['a', 'b', 'c']) {
-      expect(() => engine.animate(context({ options: { preset: name } }).ctx)).not.toThrow();
+      expect(() => animateTest(engine, context({ options: { preset: name } }).ctx)).not.toThrow();
     }
-    for (const name of ['slide', 'fade', 'scale', 'collapse', 'pulse', 'none', '', ' ']) {
+    for (const name of ['', ' ']) {
       expect(() => engine.addPreset(name, { show }), name).toThrow(/presets/);
     }
     expect(() => engine.addPreset('x', null as never)).toThrow(/presets\.x/);
@@ -222,8 +223,8 @@ describe('KeyframesSplitAnimationEngine: keyframes only', () => {
     const engine = new KeyframesSplitAnimationEngine()
       .addPreset('in', { show: keyframes })
       .addPreset('out', { hide: keyframes });
-    void engine.animate(context({ phase: 'hide', options: { preset: 'in' } }).ctx);
-    void engine.animate(context({ phase: 'show', options: { preset: 'out' } }).ctx);
+    void animateTest(engine, context({ phase: 'hide', options: { preset: 'in' } }).ctx);
+    void animateTest(engine, context({ phase: 'show', options: { preset: 'out' } }).ctx);
     expect(animations[0].keyframes).toEqual([...keyframes].reverse());
     expect(animations[1].keyframes).toEqual([...keyframes].reverse());
   });
@@ -252,7 +253,10 @@ describe('KeyframesSplitAnimationEngine: keyframes only', () => {
       to: frame({ hostSize: '0px', push: '0px' }),
       properties: { host: 'width', push: 'padding-right' },
     });
-    void engine.animate({ ...ctx, elements: { ...ctx.elements, pushTarget: target, backdrop } });
+    void animateTest(engine, {
+      ...ctx,
+      elements: { ...ctx.elements, pushTarget: target, backdrop },
+    });
     const of = (el: Element) => animations.find((a) => a.el === el)!.keyframes;
     expect(of(host)).toEqual([{ width: '20px' }, { width: '10px' }]);
     expect(of(target)).toEqual([{ paddingRight: '2px' }, { paddingRight: '1px' }]);
@@ -266,7 +270,7 @@ describe('KeyframesSplitAnimationEngine: keyframes only', () => {
   it('pulses on attention without animating the backdrop or layout', () => {
     const { ctx, shell } = context({ options: { preset: 'pulse' } });
     const backdrop = document.createElement('div');
-    void new KeyframesSplitAnimationEngine().animate({
+    void animateTest(new KeyframesSplitAnimationEngine(), {
       ...ctx,
       phase: 'attention',
       elements: { ...ctx.elements, backdrop },
@@ -282,7 +286,7 @@ describe('KeyframesSplitAnimationEngine: keyframes only', () => {
   it('holds the end state (fill: both) until cleanup cancels the animations', async () => {
     const engine = new KeyframesSplitAnimationEngine();
     const { ctx } = context();
-    const done = engine.animate(ctx);
+    const done = animateTest(engine, ctx);
     expect(animations[0].options.fill).toBe('both');
     animations[0].resolve();
     await done;
@@ -293,7 +297,7 @@ describe('KeyframesSplitAnimationEngine: keyframes only', () => {
   it('ends at once without element.animate', () => {
     proto.animate = undefined;
     const { ctx } = context();
-    expect(new KeyframesSplitAnimationEngine().animate(ctx)).toBeUndefined();
+    expect(animateTest(new KeyframesSplitAnimationEngine(), ctx)).toBeUndefined();
     expect(ctx.started).toHaveBeenCalledTimes(1);
   });
 });

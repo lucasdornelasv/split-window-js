@@ -74,12 +74,14 @@ O menu inclui **Padrão do Container**. `manager.setPanelMode(panelKey, modeKey)
 `gestures.dismiss: true` ativa a alça de recolhimento para `push`, `overlay` e diálogos ancorados em uma borda. O arraste acompanha o dedo ou o mouse. Ao soltar, o Painel recolhe com a animação de saída configurada ou volta à posição quando o gesto é curto ou um Content recusa o fechamento. As setas do teclado também operam a alça.
 
 ```ts
+import { slideAnim } from '@split-window/core/animations/slide';
+
 registry.useBodyContainers({
   bottom: {
     mode: 'overlay',
     size: '55vh',
     gestures: { dismiss: true, snapPoints: ['25vh', '55vh', '85vh'] },
-    animation: { show: 'slide', hide: 'slide' },
+    animation: slideAnim(),
   },
 });
 ```
@@ -98,6 +100,9 @@ Use `mode: 'dialog'`, estenda `DialogSplitContainerMode` ou registre um modo nom
 
 ```ts
 import { provideSplitWindows, type SplitContainerOptions } from '@split-window/angular';
+import { scaleOnShowAnim } from '@split-window/core/animations/scale';
+import { fadeOnHideAnim } from '@split-window/core/animations/fade';
+import { pulseOnAttentionAnim } from '@split-window/core/animations/pulse';
 
 provideSplitWindows({
   modes: {
@@ -106,7 +111,11 @@ provideSplitWindows({
       maxTabs: 1,
       onReject: 'cancel',
       size: '24rem',
-      animation: { show: 'scale', hide: 'fade', attention: 'pulse' },
+      animation: {
+        show: scaleOnShowAnim(),
+        hide: fadeOnHideAnim(),
+        attention: pulseOnAttentionAnim(),
+      },
     },
   },
 });
@@ -157,11 +166,15 @@ Use `backdrop: { opacity: 0, blur: 8 }` para deixar apenas o desfoque. O fade de
 
 ## Animação
 
-A animação passa pela engine (`BaseSplitWindowEngine`, no core). Cada transição de abrir/fechar recebe um **motor de animação**, que ganha os elementos, os frames de início e fim (`from`/`to`: retângulo do shell, tamanho do host, valor do push) e avisa a lib com `started()`, `progress()` e o fim da `Promise`.
+A configuração separa o que anima (`animation`) de como o movimento é executado (`animationEngine`). O Core resolve cada fase com as medidas do Painel e entrega ao motor os elementos, os quadros e o timing.
 
-Os motores ficam em pacotes próprios e são registrados por nome:
+### Registro opcional de presets e motores
 
 ```ts
+import { provideSplitWindows } from '@split-window/angular';
+import { withPresets } from '@split-window/core/animations/presets';
+import { slideAnim } from '@split-window/core/animations/slide';
+import { fadeAnim } from '@split-window/core/animations/fade';
 import { CssSplitAnimationEngine } from '@split-window/css-animation';
 import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';
 
@@ -170,168 +183,92 @@ provideSplitWindows({
     css: new CssSplitAnimationEngine(),
     keyframes: () => new KeyframesSplitAnimationEngine(),
   },
-  containerDefaults: { animation: true }, // global: anima todos com o primeiro motor (css)
+  animations: {
+    ...withPresets({ pulse: { attention: { peakScale: 1.08 } } }),
+    slideCustom: slideAnim({
+      show: { distance: '2rem', duration: 300 },
+      hide: { distance: '2rem', duration: 180 },
+    }),
+    fadeCustom: fadeAnim({ show: { from: 0.2, duration: 250 } }),
+  },
+  containerDefaults: { animation: 'fadeCustom' },
 });
 
-{ animation: true }                                // primeiro motor registrado
-{ animation: { engine: 'keyframes', preset: 'fade', duration: 250 } } // por nome
-{ animation: { engine: 'none' } }                  // noop
-{ animation: new KeyframesSplitAnimationEngine() } // instância
-{ animation: MinhaEngine }                         // classe (criada num contexto de injeção)
-{ animation: (ctx) => ctx.elements.shell.animate(...).finished } // função
+registry.registerContainer('right', host, {
+  mode: 'overlay',
+  animation: 'slideCustom',
+  animationEngine: 'keyframes',
+});
 ```
 
-- Cada entrada de `animationEngines` (e de `provideSplitAnimationEngines`) é o próprio motor ou uma factory que o devolve. A factory roda uma vez, num contexto de injeção, quando o registro é criado, então pode usar `inject()`: `pop: () => new PopEngine(inject(POP_CONFIG))`.
-- O registro é o `SplitAnimationEngineRegistry` do core, fornecido pela injeção de dependências com a factory `splitAnimationEngineRegistryFactory`. Para registrar depois, em qualquer momento: `inject(SplitAnimationEngineRegistry).register('pop', new PopEngine())`. O motor é resolvido a cada transição, então o registro vale a partir da próxima abertura ou fechamento, inclusive para containers já montados. Para personalizar o registro, forneça o seu provider partindo da factory padrão:
+O registro de animações começa vazio. `withPresets()` carrega os seis presets e devolve um mapa pronto para `animations`. Cada chave do mapa pode receber sua própria configuração em `withPresets({ ... })`. Importe apenas o subcaminho do preset se precisar de um subconjunto, por exemplo `@split-window/core/animations/slide`.
 
-  ```ts
-  {
-    provide: SplitAnimationEngineRegistry,
-    useFactory: () => {
-      const registry = splitAnimationEngineRegistryFactory();
-      registry.register('pop', new PopEngine());
-      return registry;
-    },
-  }
-  ```
-
-- Uma classe usada direto em `animation.engine` (ou em `animation`) é criada num contexto de injeção, então também pode usar `inject()`.
-- Sem motor escolhido, vale o **primeiro registrado**. O `NoopSplitAnimationEngine` só é usado quando nenhum motor foi registrado ou quando `'none'` é escolhido. Mesmo sem mover nada, ele passa por `started()` e `progress(1)` de forma síncrona, e os eventos de `containerTransitions` saem do mesmo jeito.
-- Com `prefers-reduced-motion: reduce`, o motor é trocado pelo noop (desligue com `respectReducedMotion: false`).
-- O padrão é sem animação; `animation: true` (no container ou em `containerDefaults`) liga.
+`animationEngine` aceita o nome registrado, uma instância, uma classe ou uma função. Sem essa opção o primeiro motor registrado é utilizado. `animationEngine: 'none'` e a ausência de motores registrados usam o motor síncrono. As factories dos motores e as classes escolhidas diretamente recebem o contexto de injeção do Angular. É possível registrar novos motores e animações com `SplitAnimationEngineRegistry.register()` e `SplitAnimationDescriptorRegistry.register()`. O próximo uso já consulta o registro atualizado.
 
 ### Abertura, fechamento e atenção
 
-As opções no topo de `animation` servem de padrão para as fases. `show`, `hide` e `attention` podem sobrescrever as opções de abertura, fechamento e atenção, respectivamente. O `preset` do topo vale para abertura e fechamento.
-
-A fase opcional `attention` usa o mesmo motor. O preset padrão é `pulse`. Nos presets prontos, `duration` cobre a ida e a volta e `delay` vale uma vez antes de começar. O easing padrão é `easeInOut`, aplicado entre os quadros. A atenção anima somente o painel. O backdrop continua visível e cliques fora deixam a transição em curso terminar.
+Cada `AnimationDescriptor` descreve uma única fase (`show`, `hide` ou `attention`). As funções de fase, como `slideOnHideAnim()`, devolvem esse descriptor. As funções de grupo, como `slideAnim()`, devolvem um `AnimationPhasesDescriptor` com as fases. Um objeto de fases escrito diretamente permite combinar efeitos.
 
 ```ts
-animation: {
-  duration: 250,
-  show: 'fade', // abre com fade
-  hide: { preset: 'slide', origin: 'bottom', distance: 40 }, // sai descendo 40px
-  attention: { preset: 'slide', origin: 'left', distance: 32 }, // vai 32 px à esquerda e volta
-}
+import { fadeOnShowAnim } from '@split-window/core/animations/fade';
+import { slideOnHideAnim, slideOnAttentionAnim } from '@split-window/core/animations/slide';
+
+registry.registerContainer('painel', host, {
+  mode: 'dialog',
+  animation: {
+    show: fadeOnShowAnim({ duration: 220 }),
+    hide: slideOnHideAnim({ origin: 'bottom', distance: 40, duration: 180 }),
+    attention: slideOnAttentionAnim({ origin: 'left', distance: 32, duration: 320 }),
+  },
+});
 ```
 
-- Na mesma camada, `show`/`hide` vencem as opções do topo. Entre camadas (`containerDefaults` < modo < container), uma opção do topo de uma camada mais alta também substitui a mesma opção de fase de uma camada mais baixa: `animation: 'slide'` no container vence `containerDefaults.animation: { hide: 'fade' }`.
-- O motor recebe em `ctx.options` as opções já resolvidas da fase (`ctx.phase`).
+Uma fase ausente termina imediatamente. As funções de grupo incluem `show` e `hide` por padrão e aceitam `false` para omitir cada uma. Para incluir atenção, passe `attention: true` ou as opções da fase. `animation` também aceita um descriptor de fase avulso ou `false` para desativar a animação herdada. O valor configurado no Container substitui toda a definição de animação herdada do modo e de `containerDefaults`.
 
-### Presets
+Cada fase aceita `duration`, `delay`, `easing` e `respectReducedMotion`. A duração padrão é 200 ms. A redução de movimento solicitada pelo sistema é respeitada por padrão. O backdrop acompanha a duração e o delay da entrada e da saída do Painel. A atenção aplica o movimento apenas no Painel, com `easeInOut` por padrão.
 
-| Preset     | Efeito                                                                                    | Opções               |
-| ---------- | ----------------------------------------------------------------------------------------- | -------------------- |
-| `slide`    | entra vindo de `origin` e sai na direção dele                                             | `origin`, `distance` |
-| `scale`    | vai de `scale` ao tamanho natural na abertura e volta no fechamento, ancorado em `origin` | `scale`, `origin`    |
-| `fade`     | só a opacidade                                                                            |                      |
-| `collapse` | cortina a partir da borda escolhida                                                       | `origin`             |
-| `pulse`    | cresce ligeiramente e volta ao tamanho original                                           | `origin`             |
-| `none`     | nada se mexe naquela fase                                                                 |                      |
+| Módulo     | Opções da fase                                                                                                |
+| ---------- | ------------------------------------------------------------------------------------------------------------- |
+| `slide`    | `origin`, `distance`; `animateLayout` na entrada e na saída; `continueGesture` na saída.                      |
+| `fade`     | Opacidades `from` e `to` (0–1); `returnTo` na atenção.                                                        |
+| `scale`    | `origin`, fatores de escala `from` e `to`; `returnTo` na atenção.                                             |
+| `collapse` | `origin`, frações visíveis `from` e `to` (0–1); `animateLayout` na entrada e na saída; `returnTo` na atenção. |
+| `pulse`    | `origin`, `fromScale`, `peakScale`, `peakAt` e `toScale`.                                                     |
+| `none`     | Fases instantâneas. O grupo aceita `show`, `hide` e `attention` como booleanos.                               |
 
-- Padrão por layout: `slide` no overlay e no push do body, `collapse` no push custom e `fade` no inline.
-- `collapse` é uma cortina: o painel não se move, fica no lugar final e vai aparecendo a partir da borda do lado do conteúdo (num container à direita, da esquerda para a direita do painel, até a borda da janela). No fechamento, o inverso.
-  - **overlay** e **inline**: só a revelação (`clip-path` no shell), por cima do conteúdo.
-  - **push do body**: o padding da página cresce e a revelação anda no mesmo ritmo (mesma duração, easing e delay), então a parte que aparece é sempre o espaço que a página cedeu.
-  - **push custom**: na abertura e no fechamento, a cortina segue a borda do host. O host cresce de 0 até o `size` e um `transform` mantém o painel parado no lugar final enquanto o host o revela.
-  - **atenção**: a cortina cobre parte do painel e volta, com o layout aberto.
-  - O descriptor do core calcula os quadros e os dois motores os executam.
-- `origin` define a direção de `slide` e a borda de `collapse`. O padrão para esses presets é o lado do Container, inclusive quando se escolhe `center`. Em `scale` e `pulse`, define a âncora, com `center` por padrão.
-- `distance` (`slide`): número em px ou comprimento CSS; porcentagem é do tamanho do painel. Padrão: `'100%'` (sai por inteiro).
-- `scale` (`scale`): menor que 1, o painel cresce até o tamanho final; maior que 1, ele encolhe até ele. Padrão: `0.9`.
-- Só `slide` e `collapse` animam os tamanhos do layout (o host custom em `push` e o padding da página no push do body). Com `fade` e `scale`, ao abrir a página já encolhe no início, e ao fechar ela só volta ao tamanho normal depois do fim da animação. Cada fase segue o seu preset: abrir com `fade` e fechar com `slide` anima o padding só no fechamento.
+`slide` e `collapse` usam o lado do Container por padrão e podem animar o tamanho do host e o padding do `push`. `scale` e `pulse` usam o centro como âncora padrão. Nas fases de atenção com ida e volta, `duration` cobre o movimento completo.
 
-### Animações compartilhadas entre motores
+### Descriptors próprios
 
-Registre um `AnimationDescriptor` em `provideSplitWindows({ animations })`. Cada fase recebe o contexto do Painel e devolve quadros para `shell`, `host` ou `pushTarget`. O descriptor pode ser usado tanto com CSS quanto com Keyframes.
+Defina `phase`, `timing` e `describe(context)`. A função recebe o contexto medido e devolve trilhas. Use `shell` para o Painel e, na entrada e na saída, `host` e `pushTarget` para o layout.
 
 ```ts
-const slideComGiro: AnimationDescriptor<HTMLElement> = {
-  attention: ({ options }) => {
-    const distance =
-      typeof options.distance === 'number' ? `${options.distance}px` : options.distance;
-    const rest = 'translateX(0px) rotate(0deg)';
-    return [
-      {
-        target: 'shell',
-        frames: [
-          { offset: 0, transform: rest },
-          { offset: 0.5, transform: `translateX(${distance}) rotate(360deg)` },
-          { offset: 1, transform: rest },
-        ],
-      },
-    ];
-  },
+import { slideTransform, type AnimationDescriptor } from '@split-window/core';
+
+const slideComGiro: AnimationDescriptor<'attention', HTMLElement> = {
+  phase: 'attention',
+  timing: { duration: 420 },
+  describe: ({ side }) => [
+    {
+      target: 'shell',
+      frames: [
+        { transform: 'none' },
+        { transform: slideTransform(side, 48) + ' rotate(360deg)' },
+        { transform: 'none' },
+      ],
+    },
+  ],
 };
 
-provideSplitWindows({
-  animations: { 'slide-com-giro': slideComGiro },
-  animationEngines: {
-    css: new CssSplitAnimationEngine(),
-    keyframes: new KeyframesSplitAnimationEngine(),
-  },
-  bodyContainers: {
-    right: true,
-    default: 'right',
-    dialog: {
-      animation: {
-        engine: 'css',
-        attention: { preset: 'slide-com-giro', distance: 48, duration: 800 },
-      },
-    },
-  },
-});
+provideSplitWindows({ animations: { 'slide-com-giro': slideComGiro } });
+registry.registerContainer('dialog', host, { mode: 'dialog', animation: 'slide-com-giro' });
 ```
 
-Abra um Content em `body-dialog` e clique no backdrop para disparar a atenção. Troque `engine` para `'keyframes'` para reproduzir o mesmo movimento com Web Animations. O playground inclui **slide-com-giro** na fase `attention`.
+Para integrar outro motor, estenda `SplitAnimationEngine` e implemente `play(plan)`. O plano fornece elementos, quadros e timing. O `AnimationPlayer` devolvido oferece `finished`, `cancel()` e `dispose()`, coordenados pelo ciclo do Painel.
 
-O CSS gera regras `@keyframes` a partir do plano. Keyframes passa os quadros para `element.animate()`. Cada execução tem seu próprio `AnimationPlayer`. Uma fase omitida termina imediatamente. Nas fases de abertura e saída, o core acrescenta o fade do backdrop com o timing da fase. Use `animateLayout: true` no descriptor para acompanhar as mudanças de tamanho do layout `push`.
+### Presets locais de um motor
 
-Também é possível registrar um descriptor em runtime com `SplitAnimationDescriptorRegistry.register(name, descriptor)`. Para integrar outro motor, estenda `SplitAnimationEngine` e implemente `play(plan)`. O plano fornece elementos, quadros e timing. O player oferece `finished`, `cancel()` e `dispose()`, chamados pelo ciclo do Painel.
-
-### Presets específicos de um motor (`addPreset`)
-
-Use `addPreset()` quando a definição depende do motor, como uma folha CSS com seletores próprios. Os presets locais também podem ser escolhidos em `preset`, `show`, `hide` e `attention`. `addPreset(nome, preset)` devolve o próprio motor, para encadear, e os mesmos presets também podem ir no construtor (`{ presets: { pop: ... } }`). Os nomes dos prontos são reservados, e um nome que o motor não conhece gera um erro na transição, que termina sem animação.
-
-```ts
-provideSplitWindows({
-  animationEngines: {
-    css: new CssSplitAnimationEngine().addPreset('pop', {
-      variables: { '--pop-scale': '0.92' }, // no shell durante a transição (ou (ctx) => ({ ... }))
-      styles: `
-        [data-split-animation='pop']:is(.split-showing, .split-hiding) {
-          transition-property: opacity, transform;
-          transition-duration: var(--split-animation-duration);
-          transition-timing-function: var(--split-animation-easing);
-        }
-        [data-split-animation='pop'].split-hiding {
-          transition-timing-function: var(--split-animation-easing-hide);
-        }
-        [data-split-animation='pop']:is(.split-enter-from, .split-hiding) {
-          opacity: 0;
-          transform: scale(var(--pop-scale));
-        }`,
-    }),
-    keyframes: new KeyframesSplitAnimationEngine().addPreset('pop', {
-      show: [{ opacity: 0, transform: 'scale(0.92)' }, { opacity: 1, transform: 'none' }],
-      // sem hide: o show tocado ao contrário
-    }),
-  },
-});
-
-{ animation: { preset: 'pop', duration: 300 } }
-{ animation: { engine: 'keyframes', show: 'pop', hide: 'slide' } }
-```
-
-| Opção     | CSS                                                                       | Keyframes                                                                         |
-| --------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| visual    | `styles`: CSS injetado uma vez por documento, no primeiro uso             | `show`/`hide`: keyframes ou função do contexto (um vale pelo outro, ao contrário) |
-| variáveis | `variables`: variáveis CSS no shell, fixas ou função do contexto          | (nas funções de keyframes)                                                        |
-| tamanhos  | `sizes: true`: anima o host em `push` e o padding da página, como `slide` | `sizes: true`, ou keyframes próprios em `host` e `push`                           |
-
-- Sem `sizes`, o preset próprio se comporta como `fade` e `scale` em relação ao layout: o espaço abre de uma vez no início da abertura e volta no fim do fechamento.
-- No CSS, o shell recebe `data-split-animation="<nome>"` e as classes de estado (`split-enter-from`, `split-showing`, `split-show`, `split-hiding`), e o motor espera o `transitionend` das regras do preset. Duração, easing e delay das opções chegam pelas variáveis `--split-animation-*`.
-- No keyframes, duração, easing e delay das opções valem para os keyframes do preset.
+Use `addPreset()` quando o efeito depende do motor, como uma folha CSS com seletores próprios. Registre o motor com o preset e selecione o nome usando `animation: 'pop'` junto com `animationEngine: 'css'`. Os presets locais usam as opções e os hooks do próprio motor. Um descriptor registrado no Core com o mesmo nome tem prioridade.
 
 ### Easing
 
@@ -382,7 +319,7 @@ No estilo do `ngbRunTransition`: adiciona `split-enter-from` → `split-showing`
 
 ### Motor de keyframes (`@split-window/keyframes-animation`)
 
-Usa a Web Animations API. Os keyframes vêm do construtor (`show`, `hide`, `attention`, `host`, `push`; arrays ou funções que recebem o contexto) ou do preset da fase. Estenda e sobrescreva `keyframes`, `shellKeyframes`, `timing`, `translateEasing` ou `animatesSizes`.
+Usa a Web Animations API para reproduzir as trilhas do descriptor. Os presets locais registrados no construtor ou por `addPreset()` aceitam arrays de quadros ou funções que recebem o contexto. Estenda a classe e sobrescreva `play`, `timing` ou `translateEasing` para personalizar a execução.
 
 ## Fechamento com `closeWhenEmpty`
 

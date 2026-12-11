@@ -3,6 +3,13 @@
   "name": "SplitWindow",
   "entryPoints": [
     "packages/core/src/index.ts",
+    "packages/core/src/animations/slide.ts",
+    "packages/core/src/animations/fade.ts",
+    "packages/core/src/animations/scale.ts",
+    "packages/core/src/animations/collapse.ts",
+    "packages/core/src/animations/pulse.ts",
+    "packages/core/src/animations/none.ts",
+    "packages/core/src/animations/presets.ts",
     "packages/core/src/testing/index.ts",
     "packages/css-animation/src/index.ts",
     "packages/keyframes-animation/src/index.ts"

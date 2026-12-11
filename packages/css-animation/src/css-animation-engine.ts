@@ -1,9 +1,7 @@
 import {
-  SPLIT_ANIMATION_PRESETS,
   SplitAnimationEngine,
   SplitInvalidOptionError,
   SplitStyleStash,
-  isBuiltInAnimationPreset,
   defaultEasing,
   easingToCss,
   reflow,
@@ -15,6 +13,7 @@ import {
   type AnimationPlayer,
   type ResolvedAnimation,
   type SplitAnimationContext,
+  type SplitAnimationPhase,
   type SplitEasingInput,
 } from '@split-window/core';
 import { playCssAnimation } from './css-animation-player.js';
@@ -40,8 +39,7 @@ export const SPLIT_CSS_ANIMATION_CLASSES: Readonly<SplitCssAnimationClasses> = O
 });
 
 /**
- * A preset added to the engine (`addPreset`), picked by name in `animation.preset`,
- * `animation.show` or `animation.hide`, like the built-in ones. During a transition the
+ * An engine-local preset added with `addPreset` and selected by name in `animation`. During a transition the
  * shell gets `data-split-animation="<name>"` and the state classes, so the look is CSS:
  *
  * ```css
@@ -107,8 +105,7 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
   }
 
   /**
-   * Adds (or replaces) a preset, picked by its name in the animation options. The names
-   * of the built-in presets are reserved.
+   * Adds or replaces a preset, which can be selected by name with this engine.
    * @returns this engine, to chain calls.
    * @throws SplitInvalidOptionError for an invalid name or preset.
    */
@@ -132,13 +129,17 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     return this;
   }
 
+  override hasPreset(name: string, _phase: SplitAnimationPhase): boolean {
+    return this.presets.has(name);
+  }
+
   override play(plan: ResolvedAnimation<HTMLElement>): AnimationPlayer {
     return playCssAnimation(plan);
   }
 
   protected override createPlayer(
     ctx: SplitAnimationContext<HTMLElement>,
-    descriptor?: AnimationDescriptor<HTMLElement>,
+    descriptor?: AnimationDescriptor<SplitAnimationPhase, HTMLElement>,
   ): AnimationPlayer {
     const doc = ctx.elements.shell.ownerDocument;
     if (this.injectStyles) injectStyles(doc);
@@ -218,6 +219,9 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
       });
     }
     this.prepare(ctx, stash);
+    const variables =
+      typeof preset.variables === 'function' ? preset.variables(ctx) : preset.variables;
+    for (const [name, value] of Object.entries(variables ?? {})) stash.set(shell, name, value);
     if (ctx.elements.backdrop && ctx.phase !== 'attention') {
       stash.setAttribute(ctx.elements.backdrop, 'data-split-legacy-backdrop', '');
     }
@@ -291,16 +295,11 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
     const { shell, backdrop } = ctx.elements;
     const { from, to, options, phase } = ctx;
     stash.setAttribute(shell, 'data-split-animation', options.preset);
-    const fadeBackdrop =
-      backdrop && phase !== 'attention' && options.preset !== 'none' ? backdrop : null;
+    const fadeBackdrop = phase !== 'attention' ? backdrop : null;
     if (fadeBackdrop) stash.setAttribute(fadeBackdrop, 'data-split-animation', 'fade');
     stash.set(shell, '--split-slide', slideTransform(options.origin, options.distance));
     stash.set(shell, '--split-scale', `${options.scale}`);
     stash.set(shell, '--split-transform-origin', scaleTransformOrigin(options.origin));
-    const preset = this.presets.get(options.preset);
-    const variables =
-      typeof preset?.variables === 'function' ? preset.variables(ctx) : preset?.variables;
-    for (const [name, value] of Object.entries(variables ?? {})) stash.set(shell, name, value);
     const duration = this.duration(ctx);
     stash.set(shell, '--split-animation-duration', duration);
     if (options.delay !== undefined)
@@ -334,7 +333,7 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
 
   /**
    * Whether the sizes that change with the layout (host size, push padding) are animated:
-   * with `slide` and `collapse`, and with an added preset that sets `sizes`. Otherwise they
+   * an engine-local preset can set `sizes`. Otherwise they
    * change at once: the open layout is applied at the start of a show and removed only
    * after a hide.
    */
@@ -497,13 +496,9 @@ export function injectPresetStyles(doc: Document, name: string, css: string): vo
   else doc.head.prepend(style);
 }
 
-/** A preset name: not empty and not one of the built-in presets. */
+/** Validates the name of an explicitly registered local preset. */
 function checkPresetName(name: string): void {
-  if (typeof name !== 'string' || name.trim() === '' || isBuiltInAnimationPreset(name)) {
-    throw new SplitInvalidOptionError(
-      'presets',
-      name,
-      `nome não vazio, diferente dos presets prontos (${SPLIT_ANIMATION_PRESETS.join(', ')})`,
-    );
+  if (typeof name !== 'string' || name.trim() === '') {
+    throw new SplitInvalidOptionError('presets', name, 'nome não vazio');
   }
 }
