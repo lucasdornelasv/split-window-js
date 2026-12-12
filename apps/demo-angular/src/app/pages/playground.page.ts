@@ -553,6 +553,20 @@ import {
                               (ngModelChange)="patchPhase(phase, { distance: $event })"
                           /></label>
                         }
+                        @if (preset === 'pulse') {
+                          <label class="demo-field"
+                            >Pulsadas (1 a 100)
+                            <input
+                              type="number"
+                              min="1"
+                              max="100"
+                              step="1"
+                              placeholder="1"
+                              [attr.data-field]="phase + '-count'"
+                              [ngModel]="current()[phase].count"
+                              (ngModelChange)="patchPhase(phase, { count: number($event) })"
+                          /></label>
+                        }
                         @if (preset === 'scale') {
                           <label class="demo-field"
                             >scale (1 é o tamanho original)

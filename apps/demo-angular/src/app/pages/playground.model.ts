@@ -96,6 +96,7 @@ export interface PhaseConfig {
   origin: (typeof ORIGINS)[number];
   /** Digits (px) or a CSS length. */
   distance: string;
+  count: number | null;
   scale: number | null;
 }
 
@@ -215,6 +216,7 @@ export function emptyPhase(): PhaseConfig {
     cubic: '0.2, 0, 0, 1',
     origin: '',
     distance: '',
+    count: null,
     scale: null,
   };
 }
@@ -334,6 +336,14 @@ function phaseOptions(
   const easing = easingOf(p, asCode);
   if (easing !== undefined) o['easing'] = easing;
   if (p.origin && phaseUsesOrigin(key, container, phase)) o['origin'] = p.origin;
+  if (
+    preset === 'pulse' &&
+    p.count !== null &&
+    Number.isInteger(p.count) &&
+    p.count >= 1 &&
+    p.count <= 100
+  )
+    o['count'] = p.count;
   const distance = p.distance.trim();
   if ((preset === 'slide' || preset === 'slide-com-giro') && distance)
     o['distance'] = /^\d+(\.\d+)?$/.test(distance) ? Number(distance) : distance;

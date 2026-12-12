@@ -184,7 +184,7 @@ provideSplitWindows({
     keyframes: () => new KeyframesSplitAnimationEngine(),
   },
   animations: {
-    ...withPresets({ pulse: { attention: { peakScale: 1.08 } } }),
+    ...withPresets({ pulse: { attention: { peakScale: 1.08, count: 3, duration: 900 } } }),
     slideCustom: slideAnim({
       show: { distance: '2rem', duration: 300 },
       hide: { distance: '2rem', duration: 180 },
@@ -227,14 +227,14 @@ Uma fase ausente termina imediatamente. As funções de grupo incluem `show` e `
 
 Cada fase aceita `duration`, `delay`, `easing` e `respectReducedMotion`. A duração padrão é 200 ms. A redução de movimento solicitada pelo sistema é respeitada por padrão. O backdrop acompanha a duração e o delay da entrada e da saída do Painel. A atenção aplica o movimento apenas no Painel, com `easeInOut` por padrão.
 
-| Módulo     | Opções da fase                                                                                                |
-| ---------- | ------------------------------------------------------------------------------------------------------------- |
-| `slide`    | `origin`, `distance`; `animateLayout` na entrada e na saída; `continueGesture` na saída.                      |
-| `fade`     | Opacidades `from` e `to` (0–1); `returnTo` na atenção.                                                        |
-| `scale`    | `origin`, fatores de escala `from` e `to`; `returnTo` na atenção.                                             |
-| `collapse` | `origin`, frações visíveis `from` e `to` (0–1); `animateLayout` na entrada e na saída; `returnTo` na atenção. |
-| `pulse`    | `origin`, `fromScale`, `peakScale`, `peakAt` e `toScale`.                                                     |
-| `none`     | Fases instantâneas. O grupo aceita `show`, `hide` e `attention` como booleanos.                               |
+| Módulo     | Opções da fase                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------- |
+| `slide`    | `origin`, `distance`; `animateLayout` na entrada e na saída; `continueGesture` na saída.                         |
+| `fade`     | Opacidades `from` e `to` (0–1); `returnTo` na atenção.                                                           |
+| `scale`    | `origin`, fatores de escala `from` e `to`; `returnTo` na atenção.                                                |
+| `collapse` | `origin`, frações visíveis `from` e `to` (0–1); `animateLayout` na entrada e na saída; `returnTo` na atenção.    |
+| `pulse`    | `count` (1 a 100 pulsadas na duração total, padrão 1), `origin`, `fromScale`, `peakScale`, `peakAt` e `toScale`. |
+| `none`     | Fases instantâneas. O grupo aceita `show`, `hide` e `attention` como booleanos.                                  |
 
 `slide` e `collapse` usam o lado do Container por padrão e podem animar o tamanho do host e o padding do `push`. `scale` e `pulse` usam o centro como âncora padrão. Nas fases de atenção com ida e volta, `duration` cobre o movimento completo.
 

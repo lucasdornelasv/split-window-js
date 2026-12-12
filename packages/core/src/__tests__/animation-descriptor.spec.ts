@@ -224,6 +224,21 @@ describe('shared animation descriptors', () => {
     expect(() => withPresets({ pulse: { show: { peakAt: 2 } } })).toThrow(/pulse.peakAt/);
   });
 
+  it('fits multiple pulses into one phase and applies peakAt to each pulse', () => {
+    const { pulse } = withPresets({ pulse: { show: { count: 2, duration: 600, peakAt: 0.25 } } });
+    const plan = resolveAnimationPlan(context(), pulse.show!);
+    expect(plan.timing.duration).toBe(600);
+    expect(plan.tracks[0].frames.map(({ offset, transform }) => [offset, transform])).toEqual([
+      [0, 'scale(1)'],
+      [0.125, 'scale(1.04)'],
+      [0.5, 'scale(1)'],
+      [0.625, 'scale(1.04)'],
+      [1, 'scale(1)'],
+    ]);
+    for (const count of [0, 1.5, 101, Infinity])
+      expect(() => withPresets({ pulse: { hide: { count } } })).toThrow(/pulse.count/);
+  });
+
   it('uses explicit timing and interpolates offsets before engine execution', () => {
     const ctx = context();
     expect(

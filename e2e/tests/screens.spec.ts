@@ -896,6 +896,8 @@ test.describe('Playground', () => {
       }
       await field('attentionEnabled').check();
       await field('attention-duration').fill('350');
+      await field('attention-count').fill('3');
+      await expect(code(page)).toContainText('count: 3');
       await page.locator('[data-action="open"]').click();
       const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
       const backdrop = page.locator('.split-container-backdrop--visible');
