@@ -235,6 +235,16 @@ describe('shared animation descriptors', () => {
     expect(show.timing.duration).toBe(520);
   });
 
+  it('shares a single motion grid across repeated 100×100 explosions', () => {
+    const { explode } = withPresets({
+      explode: { attention: { rows: 100, columns: 100, count: 100 } },
+    });
+    const plan = resolveAnimationPlan(context('attention'), explode.attention!);
+    expect(plan.grid?.tiles).toHaveLength(10000);
+    expect(plan.fragments?.pieces).toHaveLength(0);
+    expect(plan.tracks[0].frames).toHaveLength(201);
+  });
+
   it('uses rectangular grids, pixel distances and rotation for explode', () => {
     const { explode } = withPresets({
       explode: { hide: { rows: 1, columns: 2, distance: 200, rotation: 360 } },
@@ -242,12 +252,13 @@ describe('shared animation descriptors', () => {
     const pieces = resolveAnimationPlan(context('hide'), explode.hide!).fragments!.pieces;
     expect(pieces).toHaveLength(2);
     expect(pieces[0][0].clipPath).toBe('inset(0% 50% 0% 0%)');
-    expect(pieces[0][2].transform).toContain('translate(-200px,');
-    expect(pieces[0][2].transform).toContain('rotate(360deg)');
-    expect(pieces[1][2].transform).toContain('rotate(-360deg)');
+    expect(pieces[0][1].transform).toContain('translate(-200px,');
+    expect(pieces[0][1].transform).toContain('rotate(360deg)');
+    expect(pieces[1][1].transform).toContain('rotate(-360deg)');
     for (const show of [
       { rows: 0 },
-      { columns: 11 },
+      { columns: 101 },
+      { rows: 101 },
       { rows: 1.5 },
       { distance: -1 },
       { rotation: Infinity },
@@ -261,15 +272,15 @@ describe('shared animation descriptors', () => {
     expect(plan.timing.duration).toBe(1600);
     expect(plan.fragments?.pieces).toHaveLength(16);
     for (const frames of plan.fragments!.pieces) {
-      expect(frames).toHaveLength(9);
-      expect(frames[0]).toEqual(frames[4]);
-      expect(frames[4]).toEqual(frames[8]);
-      expect(frames[2].opacity).toBe(0);
-      expect(frames[6].opacity).toBe(0);
+      expect(frames).toHaveLength(5);
+      expect(frames[0]).toEqual(frames[2]);
+      expect(frames[2]).toEqual(frames[4]);
+      expect(frames[1].opacity).toBe(0);
+      expect(frames[3].opacity).toBe(0);
     }
     expect(plan.tracks[0].frames.map((f) => f.opacity)).toEqual([1, 0, 1, 0, 1]);
     const single = withPresets({ explode: { attention: true } }).explode.attention!;
-    expect(resolveAnimationPlan(context('attention'), single).fragments?.pieces[0]).toHaveLength(5);
+    expect(resolveAnimationPlan(context('attention'), single).fragments?.pieces[0]).toHaveLength(3);
     for (const count of [0, 1.5, 101, Infinity])
       expect(() => withPresets({ explode: { attention: { count } } })).toThrow(/explode.count/);
   });

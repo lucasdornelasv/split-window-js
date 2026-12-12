@@ -1,3 +1,4 @@
+import { playGrid } from './fragment-grid.js';
 import type { AnimationPlayer, ResolvedAnimation } from './animation-descriptor.js';
 
 interface FragmentElement {
@@ -39,7 +40,8 @@ export function playWithFragments<T extends FragmentElement>(
   play: (plan: ResolvedAnimation<T>) => AnimationPlayer,
 ): AnimationPlayer {
   const fragments = plan.fragments;
-  if (!fragments?.pieces.length || !plan.timing.duration) return play(plan);
+  if (!fragments || (!fragments.pieces.length && !plan.grid) || !plan.timing.duration)
+    return play(plan);
   const { source: shell, pieces } = fragments;
   const view = shell.ownerDocument.defaultView;
   if (!view) return play(plan);
@@ -73,6 +75,7 @@ export function playWithFragments<T extends FragmentElement>(
 
   function start(): AnimationPlayer {
     if (shell.querySelector('iframe, object, embed, video, audio, canvas')) return play(plan);
+    if (plan.grid) return playGrid(plan, plan.grid, shell, view, play);
     const copies: T[] = [];
     const clear = () => copies.splice(0).forEach((copy) => copy.remove());
     try {

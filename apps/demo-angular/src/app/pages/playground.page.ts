@@ -571,11 +571,11 @@ import {
                         }
                         @if (preset === 'explode') {
                           <label class="demo-field"
-                            >Linhas (1 a 10)
+                            >Linhas (1 a 100)
                             <input
                               type="number"
                               min="1"
-                              max="10"
+                              max="100"
                               step="1"
                               placeholder="4"
                               [attr.data-field]="phase + '-rows'"
@@ -583,11 +583,11 @@ import {
                               (ngModelChange)="patchPhase(phase, { rows: number($event) })"
                           /></label>
                           <label class="demo-field"
-                            >Colunas (1 a 10)
+                            >Colunas (1 a 100)
                             <input
                               type="number"
                               min="1"
-                              max="10"
+                              max="100"
                               step="1"
                               placeholder="4"
                               [attr.data-field]="phase + '-columns'"

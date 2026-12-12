@@ -836,19 +836,42 @@ test.describe('Playground', () => {
       await expect(page.locator('.split-container-backdrop--visible')).toBeVisible();
     });
 
+    test(`renders 10000 fragments on one canvas with ${engine}`, async ({ page }) => {
+      await gotoPage(page, 'playground?cenario=explosao');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await field('engine').selectOption(engine);
+      for (const phase of ['show', 'attention', 'hide']) {
+        await field(`${phase}-rows`).fill('100');
+        await field(`${phase}-columns`).fill('100');
+        await field(`${phase}-duration`).fill('1200');
+      }
+      await expect(code(page)).toContainText('rows: 100');
+      await expect(code(page)).toContainText('columns: 100');
+      const surface = page.locator('canvas[data-split-fragments="10000"]');
+      await page.locator('[data-action="open"]').click();
+      for (const phase of ['show', 'attention', 'hide']) {
+        if (phase === 'attention') await page.mouse.click(8, 8);
+        if (phase === 'hide') await page.keyboard.press('Escape');
+        await expect(surface).toBeVisible();
+        await expect(page.locator('[data-split-fragment]')).toHaveCount(0);
+        await expect(surface).toHaveCount(0);
+      }
+    });
+
     test(`configures explode geometry per phase with ${engine}`, async ({ page }) => {
       await gotoPage(page, 'playground?cenario=explosao');
       const field = (name: string) => page.locator(`[data-field="${name}"]`);
       await field('engine').selectOption(engine);
       for (const [index, phase] of ['show', 'attention', 'hide'].entries()) {
-        await field(`${phase}-rows`).fill(String(index + 2));
-        await field(`${phase}-columns`).fill('3');
+        await field(`${phase}-rows`).fill(phase === 'show' ? '20' : String(index + 2));
+        await field(`${phase}-columns`).fill(phase === 'show' ? '20' : '3');
         await field(`${phase}-distance`).fill('200');
         await field(`${phase}-rotation`).fill('360');
         await field(`${phase}-duration`).fill('1000');
       }
       for (const option of [
-        'rows: 2',
+        'rows: 20',
+        'columns: 20',
         'rows: 3',
         'rows: 4',
         'columns: 3',
@@ -858,7 +881,7 @@ test.describe('Playground', () => {
         await expect(code(page)).toContainText(option);
       const fragments = page.locator('[data-split-fragment]');
       await page.locator('[data-action="open"]').click();
-      for (const total of [6, 9, 12]) {
+      for (const total of [400, 9, 12]) {
         if (total === 9) await page.mouse.click(8, 8);
         if (total === 12) await page.keyboard.press('Escape');
         await expect(fragments).toHaveCount(total);
@@ -895,7 +918,7 @@ test.describe('Playground', () => {
             .getKeyframes()
             .map((frame) => Number(frame.opacity)),
         );
-      expect(opacity).toEqual([1, 0.9, 0, 0.9, 1, 0.9, 0, 0.9, 1]);
+      expect(opacity).toEqual([1, 0, 1, 0, 1]);
       await expect(fragments).toHaveCount(0);
       await expect(dialog).toBeVisible();
       await expect(dialog).toHaveCSS('opacity', '1');
@@ -910,6 +933,8 @@ test.describe('Playground', () => {
       await field('engine').selectOption(engine);
       for (const phase of ['show', 'hide']) {
         await field(`${phase}-preset`).selectOption('explode');
+        await field(`${phase}-easing`).selectOption('easeInOut');
+        await field(`${phase}-distance`).fill('200');
         await field(`${phase}-duration`).fill('1000');
       }
       const fragments = page.locator('[data-split-fragment]');
@@ -929,11 +954,23 @@ test.describe('Playground', () => {
           );
         });
         expect(aligned).toBe(true);
+        const travel = await fragments.first().evaluate((el) => {
+          const animation = el.getAnimations()[0];
+          animation.pause();
+          const positions = [450, 550].map((time) => {
+            animation.currentTime = time;
+            const matrix = new DOMMatrix(getComputedStyle(el).transform);
+            return Math.hypot(matrix.m41, matrix.m42);
+          });
+          animation.play();
+          return positions[1] - positions[0];
+        });
+        expect(phase === 'show' ? -travel : travel).toBeGreaterThan(20);
         const frames = await fragments.first().evaluate((el) => {
           const effect = el.getAnimations()[0].effect as KeyframeEffect;
           return effect.getKeyframes().map((frame) => Number(frame.opacity));
         });
-        expect(frames).toEqual(phase === 'show' ? [0, 0.9, 1] : [1, 0.9, 0]);
+        expect(frames).toEqual(phase === 'show' ? [0, 1] : [1, 0]);
         await expect(fragments).toHaveCount(0);
       }
     });

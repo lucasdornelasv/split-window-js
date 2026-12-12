@@ -357,7 +357,7 @@ function phaseOptions(
   if (preset === 'explode') {
     for (const key of ['rows', 'columns'] as const) {
       const value = p[key];
-      if (value !== null && Number.isInteger(value) && value >= 1 && value <= 10) o[key] = value;
+      if (value !== null && Number.isInteger(value) && value >= 1 && value <= 100) o[key] = value;
     }
     if (p.explodeDistance !== null && p.explodeDistance >= 0) o['distance'] = p.explodeDistance;
     if (p.rotation !== null && p.rotation >= 0) o['rotation'] = p.rotation;

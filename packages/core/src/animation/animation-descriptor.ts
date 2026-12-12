@@ -15,7 +15,15 @@ export interface AnimationKeyframe {
   readonly [property: string]: string | number | null | undefined;
 }
 
+export interface FragmentGrid {
+  rows: number;
+  columns: number;
+  relative: boolean;
+  tiles: readonly { dx: number; dy: number; spin: number }[];
+}
+
 export interface AnimationTrack {
+  readonly grid?: FragmentGrid;
   /** Optional shell copies. Engines without fragment support use the ordinary frames. */
   readonly fragments?: readonly (readonly AnimationKeyframe[])[];
   /** The backdrop has a shared fade, applied automatically on show and hide. */
@@ -85,6 +93,7 @@ export interface AnimationTiming {
 /** The targets and motion prepared for an engine. No preset lookup is needed to play it. */
 export interface ResolvedAnimation<TElement = unknown> {
   readonly timing: AnimationTiming;
+  readonly grid?: FragmentGrid;
   readonly fragments?: { source: TElement; pieces: NonNullable<AnimationTrack['fragments']> };
   readonly tracks: readonly {
     readonly element: TElement;
@@ -258,6 +267,9 @@ export function resolveAnimationPlan<TElement>(
       opacity.map((value) => ({ opacity: value })),
     );
   }
+  const grid = tracks.find((track) => track.target === 'shell' && track.grid)?.grid;
+  if (grid && !continuation && elements.shell)
+    return { timing, tracks: output, grid, fragments: { source: elements.shell, pieces: [] } };
   const pieces = tracks.find((track) => track.target === 'shell' && track.fragments)?.fragments;
   if (pieces && !continuation && elements.shell)
     return { timing, tracks: output, fragments: { source: elements.shell, pieces } };
