@@ -526,6 +526,47 @@ function panelDimensions(width: string, height: string) {
 
 const hostName = (key: CustomKey) => `host${key[0].toUpperCase()}${key.slice(1)}`;
 
+const SLIDE_COM_GIRO_CODE = `import {
+  slideTransform,
+  type AnimationDescriptor,
+  type AnimationTimingOptions,
+  type SplitAnimationOrigin,
+} from '@split-window/core';
+
+interface SlideComGiroOptions extends AnimationTimingOptions {
+  origin?: SplitAnimationOrigin;
+  distance?: string | number;
+  rotation?: number;
+}
+
+function slideComGiroOnAttentionAnim({
+  origin,
+  distance = '100%',
+  rotation = 360,
+  ...timing
+}: SlideComGiroOptions = {}): AnimationDescriptor<'attention'> {
+  return {
+    phase: 'attention',
+    name: 'slide-com-giro',
+    timing,
+    describe: ({ side }) => {
+      const direction = !origin || origin === 'center' ? side : origin;
+      const rest = \`\${slideTransform(direction, 0)} rotate(0deg)\`;
+      const out = \`\${slideTransform(direction, distance)} rotate(\${rotation}deg)\`;
+      return [
+        {
+          target: 'shell',
+          frames: [
+            { offset: 0, transform: rest },
+            { offset: 0.5, transform: out },
+            { offset: 1, transform: rest },
+          ],
+        },
+      ];
+    },
+  };
+}`;
+
 /** Code equivalent to the playground state, ready to copy. */
 export function playgroundCode(s: PlaygroundState): string {
   const lines: string[] = [
@@ -609,7 +650,7 @@ export function playgroundCode(s: PlaygroundState): string {
   }
   if (code.includes('popPhaseAnim(')) imports.push("import { popPhaseAnim } from './pop-preset';");
   if (code.includes('slideComGiroOnAttentionAnim('))
-    imports.push("import { slideComGiroOnAttentionAnim } from './attention-slide';");
+    imports.push('\n// Animação personalizada do exemplo\n' + SLIDE_COM_GIRO_CODE);
   return `${imports.join('\n')}\n\n${code}`;
 }
 

@@ -845,7 +845,10 @@ test.describe('Playground', () => {
       await field('engine').selectOption(engine);
       await field('show-preset').selectOption('none');
       await field('attentionEnabled').check();
+      await expect(code(page)).not.toContainText('function slideComGiroOnAttentionAnim');
       await field('attention-preset').selectOption('slide-com-giro');
+      await expect(code(page)).toContainText('function slideComGiroOnAttentionAnim');
+      await expect(code(page)).not.toContainText('./attention-slide');
       await field('attention-origin').selectOption('right');
       await field('attention-distance').fill('48');
       await field('attention-duration').fill('800');
