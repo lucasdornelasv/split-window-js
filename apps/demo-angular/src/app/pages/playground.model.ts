@@ -98,6 +98,10 @@ export interface PhaseConfig {
   origin: (typeof ORIGINS)[number];
   /** Digits (px) or a CSS length. */
   distance: string;
+  rows: number | null;
+  columns: number | null;
+  explodeDistance: number | null;
+  rotation: number | null;
   count: number | null;
   scale: number | null;
 }
@@ -218,6 +222,10 @@ export function emptyPhase(): PhaseConfig {
     cubic: '0.2, 0, 0, 1',
     origin: '',
     distance: '',
+    rows: null,
+    columns: null,
+    explodeDistance: null,
+    rotation: null,
     count: null,
     scale: null,
   };
@@ -346,6 +354,14 @@ function phaseOptions(
     p.count <= 100
   )
     o['count'] = p.count;
+  if (preset === 'explode') {
+    for (const key of ['rows', 'columns'] as const) {
+      const value = p[key];
+      if (value !== null && Number.isInteger(value) && value >= 1 && value <= 10) o[key] = value;
+    }
+    if (p.explodeDistance !== null && p.explodeDistance >= 0) o['distance'] = p.explodeDistance;
+    if (p.rotation !== null && p.rotation >= 0) o['rotation'] = p.rotation;
+  }
   const distance = p.distance.trim();
   if ((preset === 'slide' || preset === 'slide-com-giro') && distance)
     o['distance'] = /^\d+(\.\d+)?$/.test(distance) ? Number(distance) : distance;
@@ -737,7 +753,7 @@ export const PLAYGROUND_SCENARIOS: readonly {
   },
   {
     id: 'explosao',
-    title: 'Reconstrução na entrada e explosão na saída',
+    title: 'Explode — entrada, saída e atenção',
     target: 'body-dialog',
     config: {
       animation: true,

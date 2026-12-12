@@ -235,6 +235,26 @@ describe('shared animation descriptors', () => {
     expect(show.timing.duration).toBe(520);
   });
 
+  it('uses rectangular grids, pixel distances and rotation for explode', () => {
+    const { explode } = withPresets({
+      explode: { hide: { rows: 1, columns: 2, distance: 200, rotation: 360 } },
+    });
+    const pieces = resolveAnimationPlan(context('hide'), explode.hide!).fragments!.pieces;
+    expect(pieces).toHaveLength(2);
+    expect(pieces[0][0].clipPath).toBe('inset(0% 50% 0% 0%)');
+    expect(pieces[0][2].transform).toContain('translate(-200px,');
+    expect(pieces[0][2].transform).toContain('rotate(360deg)');
+    expect(pieces[1][2].transform).toContain('rotate(-360deg)');
+    for (const show of [
+      { rows: 0 },
+      { columns: 11 },
+      { rows: 1.5 },
+      { distance: -1 },
+      { rotation: Infinity },
+    ])
+      expect(() => withPresets({ explode: { show } })).toThrow(/explode/);
+  });
+
   it('reassembles every fragment after each attention explosion', () => {
     const { explode } = withPresets({ explode: { attention: { count: 2, duration: 1600 } } });
     const plan = resolveAnimationPlan(context('attention'), explode.attention!);

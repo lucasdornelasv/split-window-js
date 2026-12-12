@@ -836,6 +836,36 @@ test.describe('Playground', () => {
       await expect(page.locator('.split-container-backdrop--visible')).toBeVisible();
     });
 
+    test(`configures explode geometry per phase with ${engine}`, async ({ page }) => {
+      await gotoPage(page, 'playground?cenario=explosao');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await field('engine').selectOption(engine);
+      for (const [index, phase] of ['show', 'attention', 'hide'].entries()) {
+        await field(`${phase}-rows`).fill(String(index + 2));
+        await field(`${phase}-columns`).fill('3');
+        await field(`${phase}-distance`).fill('200');
+        await field(`${phase}-rotation`).fill('360');
+        await field(`${phase}-duration`).fill('1000');
+      }
+      for (const option of [
+        'rows: 2',
+        'rows: 3',
+        'rows: 4',
+        'columns: 3',
+        'distance: 200',
+        'rotation: 360',
+      ])
+        await expect(code(page)).toContainText(option);
+      const fragments = page.locator('[data-split-fragment]');
+      await page.locator('[data-action="open"]').click();
+      for (const total of [6, 9, 12]) {
+        if (total === 9) await page.mouse.click(8, 8);
+        if (total === 12) await page.keyboard.press('Escape');
+        await expect(fragments).toHaveCount(total);
+        await expect(fragments).toHaveCount(0);
+      }
+    });
+
     test(`explodes twice on attention and keeps the dialog open with ${engine}`, async ({
       page,
     }) => {
