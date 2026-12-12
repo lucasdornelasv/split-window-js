@@ -1,15 +1,32 @@
+import { SplitInvalidOptionError } from '../errors/errors.js';
 import type {
   AnimationTimingOptions,
   AnimationPhasesDescriptor,
 } from '../animation/animation-descriptor.js';
 import { phase } from './common.js';
 
+export interface ExplodeOnAttentionOptions extends AnimationTimingOptions {
+  /** Complete explosion and reconstruction cycles within the total duration. */
+  count?: number;
+}
+
 export interface ExplodeAnimOptions {
+  attention?: ExplodeOnAttentionOptions | true;
   show?: AnimationTimingOptions | false;
   hide?: AnimationTimingOptions | false;
 }
 
-function explode<P extends 'show' | 'hide'>(name: P, timing: AnimationTimingOptions) {
+function explode<P extends 'show' | 'hide' | 'attention'>(
+  name: P,
+  timing: AnimationTimingOptions,
+  count = 1,
+) {
+  function sequence<T>(outward: T[]): T[] {
+    if (name === 'show') return outward.reverse();
+    if (name === 'hide') return outward;
+    const cycle = [...outward.slice(1), ...outward.slice(0, -1).reverse()];
+    return [outward[0], ...Array.from({ length: count }, () => cycle).flat()];
+  }
   return phase('explode', name, { duration: 520, ...timing }, () => {
     const fragments = Array.from({ length: 16 }, (_, i) => {
       const x = i % 4;
@@ -24,9 +41,9 @@ function explode<P extends 'show' | 'hide'>(name: P, timing: AnimationTimingOpti
         opacity,
       });
       const frames = [frame(0, 1), frame(0.45, 0.9), frame(1, 0)];
-      return name === 'show' ? frames.reverse() : frames;
+      return sequence(frames);
     });
-    const opacity = name === 'show' ? [0, 1] : [1, 0];
+    const opacity = sequence([1, 0]);
     return [{ target: 'shell', frames: opacity.map((opacity) => ({ opacity })), fragments }];
   });
 }
@@ -37,9 +54,21 @@ export function explodeOnShowAnim(options: AnimationTimingOptions = {}) {
 export function explodeOnHideAnim(options: AnimationTimingOptions = {}) {
   return explode('hide', options);
 }
-export function explodeAnim({ show, hide }: ExplodeAnimOptions = {}): AnimationPhasesDescriptor {
+export function explodeOnAttentionAnim({ count = 1, ...timing }: ExplodeOnAttentionOptions = {}) {
+  if (!Number.isInteger(count) || count < 1 || count > 100)
+    throw new SplitInvalidOptionError('explode.count', count, 'inteiro entre 1 e 100');
+  return explode('attention', timing, count);
+}
+export function explodeAnim({
+  show,
+  hide,
+  attention,
+}: ExplodeAnimOptions = {}): AnimationPhasesDescriptor {
   return {
     ...(show !== false && { show: explodeOnShowAnim(show) }),
+    ...(attention && {
+      attention: explodeOnAttentionAnim(attention === true ? undefined : attention),
+    }),
     ...(hide !== false && { hide: explodeOnHideAnim(hide) }),
   };
 }

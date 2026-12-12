@@ -836,6 +836,41 @@ test.describe('Playground', () => {
       await expect(page.locator('.split-container-backdrop--visible')).toBeVisible();
     });
 
+    test(`explodes twice on attention and keeps the dialog open with ${engine}`, async ({
+      page,
+    }) => {
+      await gotoPage(page, 'playground');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await field('mode').selectOption('dialog');
+      await field('target').selectOption('esquerdo');
+      await field('animation').check();
+      await field('engine').selectOption(engine);
+      await field('show-preset').selectOption('none');
+      await field('attentionEnabled').check();
+      await field('attention-preset').selectOption('explode');
+      await field('attention-duration').fill('1200');
+      await field('attention-count').fill('2');
+      await expect(code(page)).toContainText('explodeOnAttentionAnim(');
+      await expect(code(page)).toContainText('count: 2');
+      await page.locator('[data-action="open"]').click();
+      const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+      await expect(dialog).toBeVisible();
+      await page.mouse.click(8, 8);
+      const fragments = page.locator('[data-split-fragment]');
+      await expect(fragments).toHaveCount(16);
+      const opacity = await fragments
+        .first()
+        .evaluate((el) =>
+          (el.getAnimations()[0].effect as KeyframeEffect)
+            .getKeyframes()
+            .map((frame) => Number(frame.opacity)),
+        );
+      expect(opacity).toEqual([1, 0.9, 0, 0.9, 1, 0.9, 0, 0.9, 1]);
+      await expect(fragments).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveCSS('opacity', '1');
+    });
+
     test(`reassembles and explodes the dialog with ${engine}`, async ({ page }) => {
       await gotoPage(page, 'playground');
       const field = (name: string) => page.locator(`[data-field="${name}"]`);

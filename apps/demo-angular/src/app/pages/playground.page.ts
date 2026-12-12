@@ -474,9 +474,7 @@ import {
                             (ngModelChange)="patchPhase(phase, { preset: $event })"
                           >
                             @for (p of presets; track p) {
-                              @if (
-                                phase === 'attention' ? p !== 'explode' : p !== 'slide-com-giro'
-                              ) {
+                              @if (phase === 'attention' || p !== 'slide-com-giro') {
                                 <option [value]="p">
                                   {{ p || (phase === 'attention' ? '(pulse)' : '(pelo modo)') }}
                                 </option>
@@ -555,9 +553,11 @@ import {
                               (ngModelChange)="patchPhase(phase, { distance: $event })"
                           /></label>
                         }
-                        @if (preset === 'pulse') {
+                        @if (
+                          preset === 'pulse' || (phase === 'attention' && preset === 'explode')
+                        ) {
                           <label class="demo-field"
-                            >Pulsadas (1 a 100)
+                            >{{ preset === 'pulse' ? 'Pulsadas' : 'Explosões' }} (1 a 100)
                             <input
                               type="number"
                               min="1"

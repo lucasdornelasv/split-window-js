@@ -235,6 +235,25 @@ describe('shared animation descriptors', () => {
     expect(show.timing.duration).toBe(520);
   });
 
+  it('reassembles every fragment after each attention explosion', () => {
+    const { explode } = withPresets({ explode: { attention: { count: 2, duration: 1600 } } });
+    const plan = resolveAnimationPlan(context('attention'), explode.attention!);
+    expect(plan.timing.duration).toBe(1600);
+    expect(plan.fragments?.pieces).toHaveLength(16);
+    for (const frames of plan.fragments!.pieces) {
+      expect(frames).toHaveLength(9);
+      expect(frames[0]).toEqual(frames[4]);
+      expect(frames[4]).toEqual(frames[8]);
+      expect(frames[2].opacity).toBe(0);
+      expect(frames[6].opacity).toBe(0);
+    }
+    expect(plan.tracks[0].frames.map((f) => f.opacity)).toEqual([1, 0, 1, 0, 1]);
+    const single = withPresets({ explode: { attention: true } }).explode.attention!;
+    expect(resolveAnimationPlan(context('attention'), single).fragments?.pieces[0]).toHaveLength(5);
+    for (const count of [0, 1.5, 101, Infinity])
+      expect(() => withPresets({ explode: { attention: { count } } })).toThrow(/explode.count/);
+  });
+
   it('fits multiple pulses into one phase and applies peakAt to each pulse', () => {
     const { pulse } = withPresets({ pulse: { show: { count: 2, duration: 600, peakAt: 0.25 } } });
     const plan = resolveAnimationPlan(context(), pulse.show!);

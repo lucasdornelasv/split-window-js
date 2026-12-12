@@ -339,7 +339,7 @@ function phaseOptions(
   if (easing !== undefined) o['easing'] = easing;
   if (p.origin && phaseUsesOrigin(key, container, phase)) o['origin'] = p.origin;
   if (
-    preset === 'pulse' &&
+    (preset === 'pulse' || (phase === 'attention' && preset === 'explode')) &&
     p.count !== null &&
     Number.isInteger(p.count) &&
     p.count >= 1 &&
@@ -359,6 +359,7 @@ const phaseFactories = {
     fade: fade.fadeOnShowAnim,
     scale: scale.scaleOnShowAnim,
     collapse: collapse.collapseOnShowAnim,
+    explode: explode.explodeOnShowAnim,
     pulse: pulse.pulseOnShowAnim,
     none: none.noneOnShowAnim,
   },
@@ -367,6 +368,7 @@ const phaseFactories = {
     fade: fade.fadeOnHideAnim,
     scale: scale.scaleOnHideAnim,
     collapse: collapse.collapseOnHideAnim,
+    explode: explode.explodeOnHideAnim,
     pulse: pulse.pulseOnHideAnim,
     none: none.noneOnHideAnim,
   },
@@ -375,6 +377,7 @@ const phaseFactories = {
     fade: fade.fadeOnAttentionAnim,
     scale: scale.scaleOnAttentionAnim,
     collapse: collapse.collapseOnAttentionAnim,
+    explode: explode.explodeOnAttentionAnim,
     pulse: pulse.pulseOnAttentionAnim,
     none: none.noneOnAttentionAnim,
   },
@@ -387,11 +390,7 @@ function animationOptions(key: ContainerKey, c: ContainerConfig, asCode: boolean
     const preset = phasePreset(key, c, phase);
     const timing = phaseOptions(key, c, phase, asCode);
     const options = preset !== 'none' && Object.keys(timing).length ? literal(timing) : '';
-    if (preset === 'explode') {
-      if (phase === 'attention') continue;
-      const factory = phase === 'show' ? 'explodeOnShowAnim' : 'explodeOnHideAnim';
-      animation[phase] = asCode ? new Code(`${factory}(${options})`) : explode[factory](timing);
-    } else if (preset === 'pop') {
+    if (preset === 'pop') {
       animation[phase] = asCode
         ? new Code(`popPhaseAnim('${phase}'${options ? `, ${options}` : ''})`)
         : popPhaseAnim(phase, timing);
@@ -742,6 +741,8 @@ export const PLAYGROUND_SCENARIOS: readonly {
     target: 'body-dialog',
     config: {
       animation: true,
+      attentionEnabled: true,
+      attention: { ...emptyPhase(), preset: 'explode' },
       show: { ...emptyPhase(), preset: 'explode' },
       hide: { ...emptyPhase(), preset: 'explode' },
     },
