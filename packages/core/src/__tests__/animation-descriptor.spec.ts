@@ -224,6 +224,17 @@ describe('shared animation descriptors', () => {
     expect(() => withPresets({ pulse: { show: { peakAt: 2 } } })).toThrow(/pulse.peakAt/);
   });
 
+  it('reverses all explosion trajectories on show', () => {
+    const { explode } = withPresets();
+    const show = resolveAnimationPlan(context(), explode.show!);
+    const hide = resolveAnimationPlan(context('hide'), explode.hide!);
+    expect(show.fragments?.pieces).toHaveLength(16);
+    expect(show.fragments?.pieces).toEqual(
+      hide.fragments?.pieces.map((frames) => [...frames].reverse()),
+    );
+    expect(show.timing.duration).toBe(520);
+  });
+
   it('fits multiple pulses into one phase and applies peakAt to each pulse', () => {
     const { pulse } = withPresets({ pulse: { show: { count: 2, duration: 600, peakAt: 0.25 } } });
     const plan = resolveAnimationPlan(context(), pulse.show!);

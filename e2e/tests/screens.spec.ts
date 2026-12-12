@@ -836,6 +836,43 @@ test.describe('Playground', () => {
       await expect(page.locator('.split-container-backdrop--visible')).toBeVisible();
     });
 
+    test(`reassembles and explodes the dialog with ${engine}`, async ({ page }) => {
+      await gotoPage(page, 'playground');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await field('mode').selectOption('dialog');
+      await field('target').selectOption('esquerdo');
+      await field('animation').check();
+      await field('engine').selectOption(engine);
+      for (const phase of ['show', 'hide']) {
+        await field(`${phase}-preset`).selectOption('explode');
+        await field(`${phase}-duration`).fill('1000');
+      }
+      const fragments = page.locator('[data-split-fragment]');
+      await page.locator('[data-action="open"]').click();
+      for (const phase of ['show', 'hide']) {
+        if (phase === 'hide') await page.keyboard.press('Escape');
+        await expect(fragments).toHaveCount(16);
+        const aligned = await fragments.first().evaluate((el) => {
+          const shell = el.previousElementSibling as HTMLElement;
+          const piece = el as HTMLElement;
+          return (
+            piece.offsetWidth === shell.offsetWidth &&
+            piece.offsetHeight === shell.offsetHeight &&
+            piece.offsetLeft === shell.offsetLeft &&
+            piece.offsetTop === shell.offsetTop &&
+            piece.textContent === shell.textContent
+          );
+        });
+        expect(aligned).toBe(true);
+        const frames = await fragments.first().evaluate((el) => {
+          const effect = el.getAnimations()[0].effect as KeyframeEffect;
+          return effect.getKeyframes().map((frame) => Number(frame.opacity));
+        });
+        expect(frames).toEqual(phase === 'show' ? [0, 0.9, 1] : [1, 0.9, 0]);
+        await expect(fragments).toHaveCount(0);
+      }
+    });
+
     test(`plays the shared slide-and-spin descriptor with ${engine}`, async ({ page }) => {
       await gotoPage(page, 'playground');
       const field = (name: string) => page.locator(`[data-field="${name}"]`);

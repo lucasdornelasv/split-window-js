@@ -236,6 +236,16 @@ Cada fase aceita `duration`, `delay`, `easing` e `respectReducedMotion`. A dura�
 | `pulse`    | `count` (1 a 100 pulsadas na duração total, padrão 1), `origin`, `fromScale`, `peakScale`, `peakAt` e `toScale`. |
 | `none`     | Fases instantâneas. O grupo aceita `show`, `hide` e `attention` como booleanos.                                  |
 
+O preset `explode` reconstrói o painel na entrada e o dispersa em 16 fragmentos na saída. Cada fase dura 520 ms por padrão. Para ajustar os tempos, use o preset diretamente na configuração do Container.
+
+```ts
+import { explodeAnim } from '@split-window/core/animations/explode';
+
+const animation = explodeAnim({ show: { duration: 600 }, hide: { duration: 420 } });
+```
+
+Os motores CSS e Keyframes criam cópias temporárias do painel. Para evitar duplicar mídia ou conteúdo incorporado, painéis com `video`, `audio`, `canvas`, `iframe`, `object` ou `embed` usam uma transição de opacidade.
+
 `slide` e `collapse` usam o lado do Container por padrão e podem animar o tamanho do host e o padding do `push`. `scale` e `pulse` usam o centro como âncora padrão. Nas fases de atenção com ida e volta, `duration` cobre o movimento completo.
 
 ### Descriptors próprios

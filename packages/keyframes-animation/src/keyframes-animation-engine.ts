@@ -4,6 +4,7 @@ import {
   defaultEasing,
   easingToCss,
   resolveAnimationPlan,
+  playWithFragments,
   type AnimationDescriptor,
   type AnimationTrack,
   type AnimationPlayer,
@@ -113,7 +114,12 @@ export class KeyframesSplitAnimationEngine extends SplitAnimationEngine<HTMLElem
   }
 
   override play(plan: ResolvedAnimation<HTMLElement>): AnimationPlayer {
-    return this.playKeyframes(plan, true);
+    return playWithFragments(
+      plan,
+      (element) => element.cloneNode(true) as HTMLElement,
+      (element, copy) => element.after(copy),
+      (plan) => this.playKeyframes(plan, true),
+    );
   }
 
   private playKeyframes(

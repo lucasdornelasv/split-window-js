@@ -16,6 +16,8 @@ export interface AnimationKeyframe {
 }
 
 export interface AnimationTrack {
+  /** Optional shell copies. Engines without fragment support use the ordinary frames. */
+  readonly fragments?: readonly (readonly AnimationKeyframe[])[];
   /** The backdrop has a shared fade, applied automatically on show and hide. */
   readonly target: Exclude<keyof SplitContainerElements, 'backdrop'>;
   readonly frames: readonly AnimationKeyframe[];
@@ -83,6 +85,7 @@ export interface AnimationTiming {
 /** The targets and motion prepared for an engine. No preset lookup is needed to play it. */
 export interface ResolvedAnimation<TElement = unknown> {
   readonly timing: AnimationTiming;
+  readonly fragments?: { source: TElement; pieces: NonNullable<AnimationTrack['fragments']> };
   readonly tracks: readonly {
     readonly element: TElement;
     readonly frames: readonly AnimationKeyframe[];
@@ -255,5 +258,8 @@ export function resolveAnimationPlan<TElement>(
       opacity.map((value) => ({ opacity: value })),
     );
   }
+  const pieces = tracks.find((track) => track.target === 'shell' && track.fragments)?.fragments;
+  if (pieces && !continuation && elements.shell)
+    return { timing, tracks: output, fragments: { source: elements.shell, pieces } };
   return { timing, tracks: output };
 }

@@ -474,7 +474,9 @@ import {
                             (ngModelChange)="patchPhase(phase, { preset: $event })"
                           >
                             @for (p of presets; track p) {
-                              @if (phase === 'attention' || p !== 'slide-com-giro') {
+                              @if (
+                                phase === 'attention' ? p !== 'explode' : p !== 'slide-com-giro'
+                              ) {
                                 <option [value]="p">
                                   {{ p || (phase === 'attention' ? '(pulse)' : '(pelo modo)') }}
                                 </option>

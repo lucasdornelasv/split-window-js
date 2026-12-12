@@ -6,6 +6,7 @@ import {
   easingToCss,
   reflow,
   resolveAnimationPlan,
+  playWithFragments,
   scaleTransformOrigin,
   slideTransform,
   transitionTimeMs,
@@ -134,7 +135,12 @@ export class CssSplitAnimationEngine extends SplitAnimationEngine<HTMLElement> {
   }
 
   override play(plan: ResolvedAnimation<HTMLElement>): AnimationPlayer {
-    return playCssAnimation(plan);
+    return playWithFragments(
+      plan,
+      (element) => element.cloneNode(true) as HTMLElement,
+      (element, copy) => element.after(copy),
+      (plan) => playCssAnimation(plan),
+    );
   }
 
   protected override createPlayer(

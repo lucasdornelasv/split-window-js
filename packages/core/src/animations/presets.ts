@@ -1,4 +1,5 @@
 import { collapseAnim, type CollapseAnimOptions } from './collapse.js';
+import { explodeAnim, type ExplodeAnimOptions } from './explode.js';
 import { fadeAnim, type FadeAnimOptions } from './fade.js';
 import { noneAnim, type NoneAnimOptions } from './none.js';
 import { pulseAnim, type PulseAnimOptions } from './pulse.js';
@@ -10,6 +11,7 @@ export interface AnimationPresetsOptions {
   fade?: FadeAnimOptions;
   scale?: ScaleAnimOptions;
   collapse?: CollapseAnimOptions;
+  explode?: ExplodeAnimOptions;
   pulse?: PulseAnimOptions;
   none?: NoneAnimOptions;
 }
@@ -21,6 +23,7 @@ export function withPresets(options: AnimationPresetsOptions = {}) {
     fade: fadeAnim(options.fade),
     scale: scaleAnim(options.scale),
     collapse: collapseAnim(options.collapse),
+    explode: explodeAnim(options.explode),
     pulse: pulseAnim(options.pulse),
     none: noneAnim(options.none),
   };

@@ -18,6 +18,7 @@ import {
 } from '@split-window/angular';
 import type { SplitLength } from '@split-window/core';
 import * as none from '@split-window/core/animations/none';
+import * as explode from '@split-window/core/animations/explode';
 import * as pulse from '@split-window/core/animations/pulse';
 import * as collapse from '@split-window/core/animations/collapse';
 import * as scale from '@split-window/core/animations/scale';
@@ -59,6 +60,7 @@ export const PRESETS = [
   'fade',
   'scale',
   'collapse',
+  'explode',
   'pulse',
   'none',
   'pop',
@@ -385,7 +387,11 @@ function animationOptions(key: ContainerKey, c: ContainerConfig, asCode: boolean
     const preset = phasePreset(key, c, phase);
     const timing = phaseOptions(key, c, phase, asCode);
     const options = preset !== 'none' && Object.keys(timing).length ? literal(timing) : '';
-    if (preset === 'pop') {
+    if (preset === 'explode') {
+      if (phase === 'attention') continue;
+      const factory = phase === 'show' ? 'explodeOnShowAnim' : 'explodeOnHideAnim';
+      animation[phase] = asCode ? new Code(`${factory}(${options})`) : explode[factory](timing);
+    } else if (preset === 'pop') {
       animation[phase] = asCode
         ? new Code(`popPhaseAnim('${phase}'${options ? `, ${options}` : ''})`)
         : popPhaseAnim(phase, timing);
@@ -644,7 +650,7 @@ export function playgroundCode(s: PlaygroundState): string {
     "import { CssSplitAnimationEngine } from '@split-window/css-animation';",
     "import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';",
   ];
-  for (const preset of ['slide', 'fade', 'scale', 'collapse', 'pulse', 'none']) {
+  for (const preset of ['slide', 'fade', 'scale', 'collapse', 'pulse', 'explode', 'none']) {
     const factories = [
       ...new Set(
         Array.from(
@@ -728,6 +734,16 @@ export const PLAYGROUND_SCENARIOS: readonly {
       showWhenMultiple: true,
       maxTabs: 3,
       openPreference: 'painel',
+    },
+  },
+  {
+    id: 'explosao',
+    title: 'Reconstrução na entrada e explosão na saída',
+    target: 'body-dialog',
+    config: {
+      animation: true,
+      show: { ...emptyPhase(), preset: 'explode' },
+      hide: { ...emptyPhase(), preset: 'explode' },
     },
   },
   {

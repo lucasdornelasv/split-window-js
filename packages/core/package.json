@@ -33,6 +33,10 @@
       "types": "./dist/animations/collapse.d.ts",
       "default": "./dist/animations/collapse.js"
     },
+    "./animations/explode": {
+      "types": "./dist/animations/explode.d.ts",
+      "default": "./dist/animations/explode.js"
+    },
     "./animations/pulse": {
       "types": "./dist/animations/pulse.d.ts",
       "default": "./dist/animations/pulse.js"

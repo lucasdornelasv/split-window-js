@@ -43,3 +43,4 @@ export * from './modes/container-mode.js';
 export * from './modes/mode-resolver.js';
 export * from './geometry/geometry.js';
 export * from './utils/index.js';
+export * from './animation/fragments.js';
