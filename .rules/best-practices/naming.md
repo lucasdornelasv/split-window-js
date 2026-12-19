@@ -1,0 +1,5 @@
+# Nomenclatura
+
+- Use `kebab-case` no nome-base de arquivos e pastas de código. Dê nomes que indiquem a responsabilidade. Quando o template e o estilo de um componente estiverem em arquivos próprios, use o mesmo nome-base. Nomeie os testes com `.spec.ts` e identifique a unidade ou o comportamento testado. [Guia de estilo do Angular](https://angular.dev/style-guide)
+- Use `camelCase` para variáveis, parâmetros, propriedades, funções e métodos. Use `PascalCase` para classes, interfaces e aliases de tipo. Reserve `UPPER_SNAKE_CASE` para constantes fixas de módulo, como tokens e configurações constantes. Preserve nomes de propriedades que façam parte de um contrato externo. [Guia de TypeScript do Google](https://google.github.io/styleguide/tsguide.html#identifiers)
+- Nomeie funções e handlers pela ação que realizam, como `closeTab`. Use nomes como `isClosing` ou `canMove` para expressar o significado de um booleano e inclua unidades quando fizerem diferença, como em `durationMs`. [Guia de estilo do Angular](https://angular.dev/style-guide)
