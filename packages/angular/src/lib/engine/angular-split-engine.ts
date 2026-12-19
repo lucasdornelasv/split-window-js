@@ -807,7 +807,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
         const appearance = resolvedAppearance();
         const scopes = parts.map((part) => {
           const parent = part.parentElement;
-          return parent && !entry.home.contains(parent)
+          return !entry.bodyHost && parent && !entry.home.contains(parent)
             ? scopedAppearanceTokens(entry.home, parent)
             : {};
         });

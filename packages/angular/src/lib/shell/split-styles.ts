@@ -57,7 +57,7 @@ split-container.split-container--expanded {
   overflow: auto;
   color: var(--split-content-fg, inherit);
 }
-split-container.split-container--empty .split-content { background: var(--split-content-bg, transparent); }
+split-container.split-container--empty > .split-content { background: var(--split-content-bg, transparent); }
 .split-content:empty::before {
   content: attr(data-empty-label);
   position: absolute;

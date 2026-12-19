@@ -59,7 +59,7 @@ test.describe('Aparência da biblioteca', () => {
     ).toHaveCSS('background-color', 'rgba(2, 6, 23, 0.7)');
     await page.keyboard.press('Escape');
     await expect(container(page, 'body-dialog')).not.toBeVisible();
-    await page.addStyleTag({
+    const bodyCss = await page.addStyleTag({
       content:
         '[data-split-part="body-host"][data-container-key="body-right"] { --split-body-z-index: 1200; }',
     });
@@ -67,6 +67,12 @@ test.describe('Aparência da biblioteca', () => {
     await expect(
       page.locator('[data-split-part="body-host"][data-container-key="body-right"]'),
     ).toHaveCSS('z-index', '1200');
+    await bodyCss.evaluate((style) => {
+      style.parentNode?.removeChild(style);
+    });
+    await expect(
+      page.locator('[data-split-part="body-host"][data-container-key="body-right"]'),
+    ).toHaveCSS('z-index', '1040');
     const body = container(page, 'body-right');
     await body.getByRole('button', { name: 'Fechar todas as abas' }).click();
     await expect(body).not.toBeVisible();
@@ -122,6 +128,11 @@ test.describe('Aparência da biblioteca', () => {
     await expect(appearance.getByLabel('CSS gerado')).toHaveValue(/#fedcba[\s\S]*#123456/);
     await appearance.getByLabel('Grupo de variáveis').selectOption('surface');
     await appearance.getByLabel('--split-content-bg', { exact: true }).fill('rgb(255 0 0 / 0.5)');
+    await expect(shell.getByRole('tabpanel')).toHaveCSS('background-color', 'rgba(255, 0, 0, 0.5)');
+    await expect(shell.locator('[data-split-part="content"]')).toHaveCSS(
+      'background-color',
+      'rgba(0, 0, 0, 0)',
+    );
 
     await appearance.getByLabel('Escopo').selectOption('tab');
     await appearance.getByLabel('--split-content-padding', { exact: true }).fill('13px');
