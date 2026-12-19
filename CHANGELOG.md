@@ -2,11 +2,12 @@
 
 Os pacotes `@split-window/core`, `@split-window/css-animation`, `@split-window/keyframes-animation` e `@split-window/angular` saem juntos, com a mesma versão (semver em lockstep).
 
-## Próxima versão
+## 0.10.0 — 2026-12-19
 
 - A biblioteca Angular expõe variáveis CSS de aparência para painel, toolbar, abas, botões, menu, conteúdo e arraste, e permite aplicá-las por aplicação, Container, Painel ou Aba.
 - Diretivas de aparência permitem ocultar controles, trocar ícones e renderizar templates tipados de ações e abas, com integração às operações existentes do manager.
 - A demo e o Playground incluem receitas de tema, exemplos de templates e código copiável.
+- O preset de animação `explode` reconstrói o painel na entrada e o fragmenta na saída, com configuração por fase no Playground. O preset `pulse` permite configurar a quantidade de pulsadas por fase.
 
 ## 0.9.0 — 2026-12-10
 
