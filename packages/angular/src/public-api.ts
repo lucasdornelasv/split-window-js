@@ -15,6 +15,25 @@ export {
   SplitActivePanelRef,
 } from './lib/active-refs/split-active-parents';
 export { SplitContainerDirective } from './lib/directive/split-container.directive';
+export {
+  SplitAppearanceDirective,
+  SplitPanelTemplateDirective,
+  SplitTabTemplateDirective,
+} from './lib/appearance/split-appearance.directive';
+export { SplitAppearanceActionDirective } from './lib/appearance/split-appearance-action.directive';
+export { SplitAppearanceRegistry } from './lib/appearance/split-appearance-registry';
+export { SPLIT_APPEARANCE_TOKENS } from './lib/appearance/split-appearance-tokens';
+export type {
+  SplitAppearance,
+  SplitAppearanceAction,
+  SplitAppearanceControl,
+  SplitAppearanceTarget,
+  SplitCssVariables,
+  SplitPanelAppearanceContext,
+  SplitPanelSlot,
+  SplitTabAppearanceContext,
+  SplitTabSlot,
+} from './lib/appearance/split-appearance';
 export { SplitContainerComponent } from './lib/shell/split-container.component';
 export { SplitTabStripComponent } from './lib/shell/split-tab-strip.component';
 export {

@@ -20,6 +20,7 @@ import {
   type SplitWindowRef,
 } from '@split-window/angular';
 import { demoErrorText } from '../shared/demo-error';
+import { AppearanceEditorComponent } from '../shared/appearance-editor.component';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
 import {
@@ -56,7 +57,7 @@ import {
 } from './playground.model';
 
 @Component({
-  imports: [DemoExampleComponent, FormsModule],
+  imports: [DemoExampleComponent, FormsModule, AppearanceEditorComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1>Playground</h1>
@@ -76,6 +77,10 @@ import {
       [code]="code()"
       [workbench]="true"
     >
+      <details>
+        <summary>Aparência e templates</summary>
+        <demo-appearance-editor [containerKey]="selected()" />
+      </details>
       <div class="pg-grid">
         <fieldset>
           <legend>Containers</legend>

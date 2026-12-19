@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { PanelExampleComponent, type PanelExample } from '../shared/panel-example.component';
+import { ThemeGalleryComponent } from '../shared/theme-gallery.component';
 
 const examples: readonly PanelExample[] = [
   {
@@ -64,10 +65,12 @@ const examples: readonly PanelExample[] = [
 ];
 
 @Component({
-  imports: [PanelExampleComponent],
+  imports: [PanelExampleComponent, ThemeGalleryComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h1>Backdrop e gestos</h1>
+    <h1>Aparência, backdrop e gestos</h1>
+    <demo-theme-gallery />
+    <h2>Backdrop e gestos</h2>
     <p>Compare os efeitos visuais, o comportamento do clique fora e as interações nas bordas.</p>
     @for (example of examples; track example.id) {
       <demo-panel-example [example]="example" />

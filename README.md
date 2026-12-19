@@ -73,6 +73,7 @@ Um guia por tela do app de demonstração ([índice](docs/guides/README.md)):
 | [Tela cheia](docs/guides/tela-cheia.md)                 | `#/tela-cheia` |
 | [Eventos](docs/guides/eventos.md)                       | `#/eventos`    |
 | [Erros](docs/guides/erros.md)                           | `#/erros`      |
+| [Aparência](docs/guides/aparencia.md)                   | `#/aparencia`  |
 | [Playground](docs/guides/playground.md)                 | `#/playground` |
 
 Referência da API do core: `npm run docs:api` (gera `docs/api`). A especificação completa está em [split-window-plano.md](split-window-plano.md).

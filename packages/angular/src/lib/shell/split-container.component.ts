@@ -12,14 +12,16 @@ import {
   type OnInit,
 } from '@angular/core';
 import { CdkDropList, type CdkDrag, type CdkDragDrop } from '@angular/cdk/drag-drop';
+import { NgTemplateOutlet } from '@angular/common';
 import { filter } from 'rxjs';
 import type { SplitContainerView, SplitWindowRef } from '@split-window/core';
+import { SplitAppearanceRegistry } from '../appearance/split-appearance-registry';
 import { contentListId, type SplitDropListData } from '../engine/angular-split-engine';
 import { SplitWindowManager } from '../manager/split-window-manager';
 import { AngularSplitEngine } from '../engine/angular-split-engine';
 import { SPLIT_WINDOW_CONFIG } from '../tokens';
 import { SplitTabStripComponent } from './split-tab-strip.component';
-import { SPLIT_WINDOW_STYLES } from './split-styles';
+import { SPLIT_CONTAINER_STYLES } from './split-styles';
 
 /**
  * Visual shell of a container: tab strip and content area. Created by the engine in
@@ -27,12 +29,15 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
  */
 @Component({
   selector: 'split-container',
-  imports: [SplitTabStripComponent, CdkDropList],
+  imports: [SplitTabStripComponent, CdkDropList, NgTemplateOutlet],
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styles: [SPLIT_WINDOW_STYLES],
+  styles: [SPLIT_CONTAINER_STYLES],
   host: {
     tabindex: '-1',
+    'data-split-part': 'panel',
+    '[class]': 'appearance().className',
+    '[style]': 'appearance().variables',
     '[attr.data-container-key]': 'view()?.container?.containerKey ?? containerKey()',
     '[attr.data-panel-key]': 'view()?.container?.panelKey ?? null',
     '[class.split-container--empty]': '!view()?.tabs?.length',
@@ -45,6 +50,7 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
       <div
         #content
         class="split-content"
+        data-split-part="content"
         cdkDropList
         cdkDropListSortingDisabled
         [id]="contentId()"
@@ -53,8 +59,16 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
         (cdkDropListDropped)="onDrop($event)"
         (cdkDropListEntered)="highlight.set(true)"
         (cdkDropListExited)="highlight.set(false)"
-        [attr.data-empty-label]="emptyLabel"
-      ></div>
+        [attr.data-empty-label]="appearance().panelTemplates?.empty ? null : emptyLabel"
+      >
+        @if (v.tabs.length === 0) {
+          @if (appearance().panelTemplates?.empty; as empty) {
+            <div class="split-empty" data-split-part="empty">
+              <ng-container [ngTemplateOutlet]="empty" [ngTemplateOutletContext]="emptyContext()" />
+            </div>
+          }
+        }
+      </div>
     }
   `,
 })
@@ -63,11 +77,25 @@ export class SplitContainerComponent implements OnInit {
   private readonly engine = inject(AngularSplitEngine);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly appearances = inject(SplitAppearanceRegistry);
 
   readonly containerKey = input.required<string>();
   readonly view = signal<SplitContainerView<HTMLElement> | null>(null);
   readonly highlight = signal(false);
   readonly emptyLabel = inject(SPLIT_WINDOW_CONFIG).labels.emptyContainer;
+  protected readonly ownerKey = computed(
+    () => this.view()?.container.containerKey ?? this.containerKey(),
+  );
+  protected readonly appearance = computed(() =>
+    this.appearances.resolve(this.ownerKey(), this.view()?.container.panelKey),
+  );
+  protected readonly emptyContext = computed(() => {
+    const panelKey = this.view()?.container.panelKey;
+    return {
+      container: this.manager.registry.getContainerRef(this.ownerKey()),
+      panel: panelKey ? this.manager.registry.getPanelRef(panelKey) : null,
+    };
+  });
   private readonly content = viewChild<ElementRef<HTMLElement>>('content');
   private frozen = false;
 

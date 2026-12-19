@@ -1,13 +1,22 @@
-import { ChangeDetectionStrategy, Component, ViewEncapsulation, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ViewEncapsulation,
+  computed,
+  inject,
+} from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { CdkDropList, type CdkDrag, type CdkDragDrop } from '@angular/cdk/drag-drop';
 import type { SplitRect, SplitWindowRef } from '@split-window/core';
+import { SplitAppearanceRegistry } from '../appearance/split-appearance-registry';
+import { scopedAppearanceTokens } from '../appearance/split-appearance-tokens';
 import { SplitWindowManager } from '../manager/split-window-manager';
 import {
   AngularSplitEngine,
   floatListId,
   type SplitDropListData,
 } from '../engine/angular-split-engine';
-import { SPLIT_WINDOW_STYLES } from './split-styles';
+import { SPLIT_DROP_ZONE_STYLES } from './split-styles';
 
 /** A floating drop zone of a closed container. */
 export interface SplitFloatingZone {
@@ -23,14 +32,18 @@ export interface SplitFloatingZone {
  */
 @Component({
   selector: 'split-drop-zone-layer',
-  imports: [CdkDropList],
+  imports: [CdkDropList, NgTemplateOutlet],
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styles: [SPLIT_WINDOW_STYLES],
+  styles: [SPLIT_DROP_ZONE_STYLES],
   template: `
     @for (zone of zones(); track zone.key) {
+      @let presentation = presentations().get(zone.key)!;
       <div
         class="split-drop-zone"
+        data-split-part="drop-zone"
+        [class]="presentation.appearance.className"
+        [style]="presentation.variables"
         cdkDropList
         cdkDropListSortingDisabled
         [id]="id(zone.key)"
@@ -38,12 +51,21 @@ export interface SplitFloatingZone {
         [cdkDropListEnterPredicate]="predicate(zone)"
         (cdkDropListDropped)="onDrop($event)"
         [attr.data-container-key]="zone.key"
+        [attr.data-split-owner-key]="presentation.containerKey"
+        [attr.data-panel-key]="presentation.context.panel?.key"
         [style.left.px]="zone.rect.x"
         [style.top.px]="zone.rect.y"
         [style.width.px]="zone.rect.width"
         [style.height.px]="zone.rect.height"
       >
-        <span class="split-drop-zone__label">{{ zone.label }}</span>
+        @if (presentation.appearance.panelTemplates?.dropZone; as template) {
+          <ng-container
+            [ngTemplateOutlet]="template"
+            [ngTemplateOutletContext]="presentation.context"
+          />
+        } @else {
+          <span class="split-drop-zone__label">{{ zone.label }}</span>
+        }
       </div>
     }
   `,
@@ -51,10 +73,35 @@ export interface SplitFloatingZone {
 export class SplitDropZoneLayerComponent {
   private readonly manager = inject(SplitWindowManager);
   private readonly engine = inject(AngularSplitEngine);
+  private readonly appearances = inject(SplitAppearanceRegistry);
   readonly zones = this.engine.floatingZones;
   private readonly predicates = new Map<string, (drag: CdkDrag<SplitWindowRef>) => boolean>();
 
   private readonly dataCache = new Map<string, SplitDropListData>();
+
+  protected readonly presentations = computed(
+    () =>
+      new Map(
+        this.zones().map((zone) => {
+          const registry = this.manager.registry;
+          const panel = registry.getPanelRef(zone.key);
+          const container = panel?.container() ?? registry.getContainerRef(zone.key);
+          const containerKey = container?.key ?? zone.key;
+          const host = registry._get(containerKey)?.host;
+          const appearance = this.appearances.resolve(containerKey, panel?.key);
+          const inherited = host ? scopedAppearanceTokens(host, host.ownerDocument.body) : {};
+          return [
+            zone.key,
+            {
+              containerKey,
+              context: { container, panel },
+              appearance,
+              variables: { ...inherited, ...appearance.variables },
+            },
+          ];
+        }),
+      ),
+  );
 
   id(key: string): string {
     return floatListId(key);

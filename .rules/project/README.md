@@ -1,9 +1,16 @@
 # Decisões do projeto
 
 - [Arquitetura](architecture.md) define as responsabilidades do core, dos managers, das engines, do shell e dos motores de animação.
+- [Aparência](appearance.md) define o contrato visual e os limites de responsabilidade dos templates Angular.
 - [Convenções do Split Window](conventions.md) registra os padrões locais de arquivos, seletores, lint e API pública.
 - [TDD e verificação](tdd.md) registra o ciclo obrigatório, as suítes e a cobertura do Split Window.
 - [Revisão de código](code-review.md) exige um agente de IA com contexto limpo antes da entrega de uma implementação.
+
+## Autorização para executar
+
+- Em pedidos de análise, discussão ou planejamento, faça o levantamento em modo de leitura e apresente a proposta.
+- Antes de implementar, editar arquivos ou publicar mudanças, informe a ação e seu escopo, peça autorização explícita ao usuário e aguarde a resposta.
+- Uma instrução explícita para executar a ação já vale como autorização no escopo pedido. Se o trabalho passar a incluir uma mudança adicional ou uma publicação fora desse escopo, peça autorização para a nova ação.
 
 ## Registro e precedência
 

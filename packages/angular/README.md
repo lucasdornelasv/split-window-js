@@ -155,7 +155,7 @@ Opções de container (`maxTabs`, `onFull`, `onReject`, `closeWhenEmpty`, `label
 
 ## Tema: CSS custom properties
 
-Todas as cores, tamanhos e camadas são variáveis. Os padrões ficam em `:where(:root)`, com especificidade zero: qualquer seletor da aplicação vence, independentemente da ordem das folhas de estilo. Sobrescreva em `:root` para a aplicação toda, ou num ancestral para um container só (os containers do body ficam direto no `body`).
+Os padrões visuais ficam em `:where(:root)`, com especificidade zero. Sobrescreva em `:root` para a aplicação toda ou use os escopos da [personalização de aparência](../../docs/guides/aparencia.md) para Containers, Painéis e Abas.
 
 ```css
 :root {
@@ -187,11 +187,14 @@ Todas as cores, tamanhos e camadas são variáveis. Os padrões ficam em `:where
 | `--split-expanded-z-index`     | `1050`                              |
 | `--split-drop-zone-z-index`    | `1060`                              |
 | `--split-drag-preview-z-index` | `1070`                              |
+| `--split-overlay-z-index`      | `1030`                              |
 | `--split-shadow`               | `0 8px 24px rgba(31, 35, 40, 0.18)` |
 
 Quando `backdrop.color` ou `backdrop.opacity` estiver configurado, o fundo usa `--split-backdrop-color` (`#000`) e `--split-backdrop-color-opacity` (`0.32`) como padrões para os campos omitidos.
 
 O tamanho de cada container do body vem da opção `size` (padrão `bodySize: '420px'` no config).
+
+O export `SPLIT_APPEARANCE_TOKENS` agrupa as variáveis visuais por parte. Use `SplitAppearanceDirective` para aplicar variáveis e escolher os controles de um escopo, e `SplitPanelTemplateDirective` e `SplitTabTemplateDirective` para substituir a marcação. O [guia de aparência](../../docs/guides/aparencia.md) contém o catálogo, exemplos e o contrato dos templates.
 
 ## Textos e i18n
 
