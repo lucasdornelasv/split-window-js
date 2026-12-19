@@ -7,6 +7,7 @@ Este arquivo é o ponto de entrada das regras do repositório. Antes de alterar 
 
 ## Fluxo obrigatório
 
-1. Aplique as boas práticas junto com as decisões de projeto. Uma decisão só prevalece em caso de conflito se o responsável pelo projeto aprovar expressamente a exceção, dentro do escopo registrado. Aponte o conflito antes de registrar ou aplicar a regra e aguarde a decisão.
-2. Implemente funcionalidades, mudanças de comportamento e correções com [TDD](.rules/project/tdd.md). Escreva os testes primeiro, confirme a falha esperada, implemente, refatore e execute as verificações do projeto.
-3. Antes de concluir uma implementação, solicite a [revisão de código com contexto limpo](.rules/project/code-review.md) a outro agente de IA.
+1. Antes de implementar, editar arquivos ou publicar mudanças, siga a regra de [autorização para executar](.rules/project/README.md#autorização-para-executar).
+2. Aplique as boas práticas junto com as decisões de projeto. Uma decisão só prevalece em caso de conflito se o responsável pelo projeto aprovar expressamente a exceção, dentro do escopo registrado. Aponte o conflito antes de registrar ou aplicar a regra e aguarde a decisão.
+3. Implemente funcionalidades, mudanças de comportamento e correções com [TDD](.rules/project/tdd.md). Escreva os testes primeiro, confirme a falha esperada, implemente, refatore e execute as verificações do projeto.
+4. Antes de concluir uma implementação, solicite a [revisão de código com contexto limpo](.rules/project/code-review.md) a outro agente de IA.

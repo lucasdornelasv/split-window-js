@@ -8,6 +8,7 @@ import {
   type SplitWindowLabels,
 } from '@split-window/core';
 import { splitAnimationEngineRegistryFactory } from './animation/split-animation-engine-registry';
+import { SplitAppearanceRegistry } from './appearance/split-appearance-registry';
 import { AngularSplitEngine } from './engine/angular-split-engine';
 import { SplitWindowManager } from './manager/split-window-manager';
 import { SplitModeResolver } from './modes/mode-resolver';
@@ -51,10 +52,19 @@ export function provideSplitWindows(config?: SplitWindowAngularConfig): Environm
     manager,
     labels,
     bodyContainers,
+    appearance,
     ...core
   } = config ?? {};
   const providers: Provider[] = [
     SplitContainerRegistry,
+    {
+      provide: SplitAppearanceRegistry,
+      useFactory: () => {
+        const registry = new SplitAppearanceRegistry();
+        if (appearance) registry.set('application', appearance);
+        return registry;
+      },
+    },
     SplitModeResolver,
     {
       provide: SplitAnimationDescriptorRegistry,

@@ -11,33 +11,56 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import {
   CdkDrag,
   CdkDragHandle,
   CdkDragPlaceholder,
+  CdkDragPreview,
   CdkDropList,
   type CdkDragDrop,
+  type CdkDragStart,
 } from '@angular/cdk/drag-drop';
 import { CdkMenu, CdkMenuItem } from '@angular/cdk/menu';
 import type { SplitContainerView, SplitTabView, SplitWindowRef } from '@split-window/core';
+import { SplitAppearanceActionDirective } from '../appearance/split-appearance-action.directive';
+import { SplitAppearanceRegistry } from '../appearance/split-appearance-registry';
+import { readAppearanceTokens } from '../appearance/split-appearance-tokens';
+import type {
+  SplitAppearanceAction,
+  SplitCssVariables,
+  SplitPanelSlot,
+  SplitTabAppearanceContext,
+} from '../appearance/split-appearance';
 import { stripListId, type SplitDropListData } from '../engine/angular-split-engine';
 import { SplitWindowManager } from '../manager/split-window-manager';
 import { AngularSplitEngine } from '../engine/angular-split-engine';
 import { SPLIT_WINDOW_CONFIG } from '../tokens';
-import { SPLIT_WINDOW_STYLES } from './split-styles';
+import { SPLIT_TAB_STRIP_STYLES } from './split-styles';
 
 /** Tab strip of a container: tabs, close buttons, full screen and close all. */
 @Component({
   selector: 'split-tab-strip',
-  imports: [CdkDropList, CdkDrag, CdkDragHandle, CdkDragPlaceholder, CdkMenu, CdkMenuItem],
+  imports: [
+    CdkDropList,
+    CdkDrag,
+    CdkDragHandle,
+    CdkDragPlaceholder,
+    CdkDragPreview,
+    CdkMenu,
+    CdkMenuItem,
+    NgTemplateOutlet,
+    SplitAppearanceActionDirective,
+  ],
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styles: [SPLIT_WINDOW_STYLES],
-  host: { class: 'split-strip-row' },
+  styles: [SPLIT_TAB_STRIP_STYLES],
+  host: { class: 'split-strip-row', 'data-split-part': 'strip' },
   template: `
     @if (view().showTabs !== false) {
       <div
         class="split-strip"
+        data-split-part="tab-list"
         role="tablist"
         [attr.aria-label]="labels.tabList + ': ' + view().container.label"
         cdkDropList
@@ -48,18 +71,23 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
         (cdkDropListDropped)="onDrop($event)"
       >
         @for (tab of view().tabs; track tab.id) {
+          @let presentation = tabPresentations().get(tab.id)!;
           <div
             class="split-tab"
+            data-split-part="tab"
+            [class]="presentation.local.className"
+            [style]="presentation.local.variables"
             cdkDrag
             [cdkDragData]="tab.ref"
             [cdkDragDisabled]="!manager.canDragContent(tab.ref)"
             cdkDragPreviewClass="split-drag-preview"
-            (cdkDragStarted)="onDragStarted(tab.ref)"
+            (cdkDragStarted)="onDragStarted($event, presentation.local.variables)"
             [attr.data-tab-id]="tab.id"
             [class.split-tab--active]="tab.active"
           >
             <div
               class="split-tab__label"
+              data-split-part="tab-label"
               role="tab"
               cdkDragHandle
               [id]="tab.id + '-tab'"
@@ -71,26 +99,64 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
               (click)="activate(tab)"
               (keydown)="onTabKeydown($event, tab)"
             >
-              {{ tab.label }}
+              @if (presentation.templates.label; as template) {
+                <ng-container
+                  [ngTemplateOutlet]="template"
+                  [ngTemplateOutletContext]="presentation.context"
+                />
+              } @else {
+                {{ tab.label }}
+              }
             </div>
-            @if (tab.closable) {
+            @if (tab.closable && presentation.closeVisible) {
               <!-- Not a nested control of the tab: hidden from assistive technology, which closes with Delete. -->
-              <button
-                type="button"
-                class="split-icon-button split-tab__close"
-                tabindex="-1"
-                aria-hidden="true"
-                [attr.title]="labels.closeTab + ': ' + tab.label"
-                (pointerdown)="$event.stopPropagation()"
-                (mousedown)="$event.stopPropagation()"
-                (click)="closeTab($event, tab)"
-              >
-                ×
-              </button>
+              @if (presentation.templates.closeButton; as template) {
+                <ng-container
+                  [ngTemplateOutlet]="template"
+                  [ngTemplateOutletContext]="presentation.closeContext"
+                />
+              } @else {
+                <button
+                  class="split-icon-button split-tab__close"
+                  data-split-part="tab-close"
+                  [splitAppearanceAction]="presentation.closeContext.action"
+                >
+                  @if (presentation.templates.closeIcon; as template) {
+                    <ng-container
+                      [ngTemplateOutlet]="template"
+                      [ngTemplateOutletContext]="presentation.closeContext"
+                    />
+                  } @else {
+                    ×
+                  }
+                </button>
+              }
             }
-            <div *cdkDragPlaceholder class="split-tab cdk-drag-placeholder">
+            <div
+              *cdkDragPlaceholder
+              class="split-tab cdk-drag-placeholder"
+              data-split-part="tab"
+              data-split-drag-placeholder
+              [attr.data-tab-id]="tab.id"
+              [class]="presentation.local.className"
+              [style]="presentation.local.variables"
+            >
               <span class="split-tab__label">{{ tab.label }}</span>
             </div>
+            @if (presentation.templates.preview; as template) {
+              <ng-template cdkDragPreview [matchSize]="true">
+                <div
+                  [attr.data-tab-id]="tab.id"
+                  data-split-part="drag-preview"
+                  [class]="presentation.local.className"
+                >
+                  <ng-container
+                    [ngTemplateOutlet]="template"
+                    [ngTemplateOutletContext]="presentation.context"
+                  />
+                </div>
+              </ng-template>
+            }
           </div>
         }
       </div>
@@ -105,104 +171,155 @@ import { SPLIT_WINDOW_STYLES } from './split-styles';
         (cdkDropListDropped)="onDrop($event)"
       >
         @if (activeTab(); as tab) {
-          @if (manager.canDragContent(tab.ref)) {
+          @let presentation = tabPresentations().get(tab.id)!;
+          @if (manager.canDragContent(tab.ref) && presentation.moveVisible) {
             <div
               cdkDrag
               [cdkDragData]="tab.ref"
               [cdkDragDisabled]="!manager.canDragContent(tab.ref)"
               cdkDragPreviewClass="split-drag-preview"
-              (cdkDragStarted)="onDragStarted(tab.ref)"
+              (cdkDragStarted)="onDragStarted($event, presentation.local.variables)"
+              [attr.data-tab-id]="tab.id"
+              [class]="presentation.local.className"
+              [style]="presentation.local.variables"
             >
-              <button
-                type="button"
-                cdkDragHandle
-                class="split-icon-button"
-                aria-label="Mover conteúdo"
-                title="Mover conteúdo"
-              >
-                ⋮⋮
-              </button>
+              @if (presentation.templates.moveButton; as template) {
+                <div cdkDragHandle>
+                  <ng-container
+                    [ngTemplateOutlet]="template"
+                    [ngTemplateOutletContext]="presentation.moveContext"
+                  />
+                </div>
+              } @else {
+                <button
+                  cdkDragHandle
+                  class="split-icon-button"
+                  data-split-part="move-content"
+                  [splitAppearanceAction]="presentation.moveContext.action"
+                >
+                  @if (presentation.templates.moveIcon; as template) {
+                    <ng-container
+                      [ngTemplateOutlet]="template"
+                      [ngTemplateOutletContext]="presentation.moveContext"
+                    />
+                  } @else {
+                    ⋮⋮
+                  }
+                </button>
+              }
+              @if (presentation.templates.preview; as template) {
+                <ng-template cdkDragPreview [matchSize]="true">
+                  <div
+                    [attr.data-tab-id]="tab.id"
+                    data-split-part="drag-preview"
+                    [class]="presentation.local.className"
+                  >
+                    <ng-container
+                      [ngTemplateOutlet]="template"
+                      [ngTemplateOutletContext]="presentation.context"
+                    />
+                  </div>
+                </ng-template>
+              }
             </div>
           }
         }
       </div>
     }
-    <div class="split-actions">
-      @if (gestureAxis() && !expanded()) {
+    <ng-template #panelButton let-button>
+      @if (button.replacement) {
+        <ng-container
+          [ngTemplateOutlet]="button.replacement"
+          [ngTemplateOutletContext]="button.context"
+        />
+      } @else {
         <button
-          type="button"
-          class="split-icon-button split-gesture-handle"
-          [attr.data-gesture-axis]="gestureAxis()?.axis"
-          aria-label="Arrastar ou usar as setas para ajustar o painel"
-          (pointerdown)="engine.startPanelGesture(view().key, $event)"
-          (pointermove)="engine.updatePanelGesture($event)"
-          (pointerup)="engine.finishPanelGesture($event)"
-          (pointercancel)="engine.cancelPanelPointer($event)"
-          (lostpointercapture)="engine.cancelPanelPointer($event)"
-          (keydown)="engine.handlePanelGestureKey(view().key, $event)"
+          class="split-icon-button"
+          [class]="button.className"
+          [attr.data-split-part]="button.part"
+          [splitAppearanceAction]="button.context.action"
         >
-          <span aria-hidden="true"></span>
-        </button>
-      }
-      @if (modes().length) {
-        <button
-          type="button"
-          class="split-icon-button split-panel-menu-button"
-          aria-label="Opções do painel"
-          aria-haspopup="menu"
-          [attr.aria-expanded]="menuOpen()"
-          (click)="toggleMenu($event, panelMenu)"
-        >
-          ⋯
-        </button>
-        <div
-          #panelMenu
-          popover="auto"
-          tabindex="-1"
-          class="split-panel-menu"
-          cdkMenu
-          aria-label="Modo do Painel"
-          (toggle)="menuOpen.set(panelMenu.matches(':popover-open'))"
-          (keydown.escape)="closeMenu($event, panelMenu)"
-        >
-          <div class="split-panel-menu-title">Modo do Painel</div>
-          @for (mode of modes(); track mode.key) {
-            <button
-              type="button"
-              cdkMenuItem
-              [attr.data-panel-mode]="mode.key ?? 'default'"
-              [cdkMenuItemDisabled]="mode.selected"
-              (cdkMenuItemTriggered)="selectMode(panelMenu, mode.key)"
-            >
-              {{ mode.name }}
-            </button>
+          @if (button.icon) {
+            <ng-container
+              [ngTemplateOutlet]="button.icon"
+              [ngTemplateOutletContext]="button.context"
+            />
+          } @else if (button.context.action.gestureAxis) {
+            <span aria-hidden="true" data-split-part="gesture-indicator"></span>
+          } @else {
+            {{ button.glyph }}
           }
-        </div>
-      }
-      @if (view().canExpand) {
-        <button
-          type="button"
-          class="split-icon-button split-expand-button"
-          [attr.aria-label]="expanded() ? labels.restore : labels.expand"
-          [attr.aria-pressed]="expanded()"
-          [attr.title]="expanded() ? labels.restore : labels.expand"
-          [disabled]="view().dragging"
-          (click)="toggleExpand()"
-        >
-          {{ expanded() ? '⤡' : '⤢' }}
         </button>
       }
-      <button
-        type="button"
-        class="split-icon-button split-close-all-button"
-        [attr.aria-label]="labels.closeAll"
-        [attr.title]="labels.closeAll"
-        [disabled]="view().closingAll || !hasClosableTabs()"
-        (click)="closeAll()"
-      >
-        ⨯
-      </button>
-    </div>
+    </ng-template>
+    @let buttons = panelButtons();
+    @if (
+      buttons.gesture ||
+      buttons.menu ||
+      buttons.expand ||
+      buttons.closeAll ||
+      appearance().panelTemplates?.toolbarStart ||
+      appearance().panelTemplates?.toolbarEnd
+    ) {
+      <div class="split-actions" data-split-part="toolbar">
+        <ng-container
+          [ngTemplateOutlet]="appearance().panelTemplates?.toolbarStart ?? null"
+          [ngTemplateOutletContext]="panelContext()"
+        />
+        @if (buttons.gesture) {
+          <ng-container
+            [ngTemplateOutlet]="panelButton"
+            [ngTemplateOutletContext]="{ $implicit: buttons.gesture }"
+          />
+        }
+        @if (buttons.menu) {
+          <ng-container
+            [ngTemplateOutlet]="panelButton"
+            [ngTemplateOutletContext]="{ $implicit: buttons.menu }"
+          />
+          <div
+            #panelMenu
+            popover="auto"
+            tabindex="-1"
+            class="split-panel-menu"
+            data-split-part="menu"
+            cdkMenu
+            aria-label="Modo do Painel"
+            (toggle)="menuOpen.set(panelMenu.matches(':popover-open'))"
+            (keydown.escape)="closeMenu($event, panelMenu)"
+          >
+            <div class="split-panel-menu-title">Modo do Painel</div>
+            @for (mode of modes(); track mode.key) {
+              <button
+                type="button"
+                cdkMenuItem
+                [attr.data-panel-mode]="mode.key ?? 'default'"
+                [cdkMenuItemDisabled]="mode.selected"
+                (cdkMenuItemTriggered)="selectMode(panelMenu, mode.key)"
+              >
+                {{ mode.name }}
+              </button>
+            }
+          </div>
+        }
+        @if (buttons.expand) {
+          <ng-container
+            [ngTemplateOutlet]="panelButton"
+            [ngTemplateOutletContext]="{ $implicit: buttons.expand }"
+          />
+        }
+        @if (buttons.closeAll) {
+          <ng-container
+            [ngTemplateOutlet]="panelButton"
+            [ngTemplateOutletContext]="{ $implicit: buttons.closeAll }"
+          />
+        }
+        <ng-container
+          [ngTemplateOutlet]="appearance().panelTemplates?.toolbarEnd ?? null"
+          [ngTemplateOutletContext]="panelContext()"
+        />
+      </div>
+    }
   `,
 })
 export class SplitTabStripComponent {
@@ -210,6 +327,7 @@ export class SplitTabStripComponent {
   protected readonly engine = inject(AngularSplitEngine);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly appearances = inject(SplitAppearanceRegistry);
   readonly labels = inject(SPLIT_WINDOW_CONFIG).labels;
 
   readonly view = input.required<SplitContainerView<HTMLElement>>();
@@ -221,12 +339,160 @@ export class SplitTabStripComponent {
   readonly expanded = computed(() => this.view().container.expanded);
   readonly activeTab = computed(() => this.view().tabs.find((tab) => tab.active));
   readonly menuOpen = signal(false);
+  private readonly panelMenu = viewChild<ElementRef<HTMLElement>>('panelMenu');
   readonly modes = computed(() => {
     const key = this.view().container.panelKey;
     return key ? this.manager.getPanelModes(key) : [];
   });
   private menuTrigger?: HTMLElement;
   readonly hasClosableTabs = computed(() => this.view().tabs.some((t) => t.closable));
+  private readonly ownerKey = computed(() => this.view().container.containerKey ?? this.view().key);
+  protected readonly appearance = computed(() =>
+    this.appearances.resolve(this.ownerKey(), this.view().container.panelKey),
+  );
+  protected readonly panelContext = computed(() => {
+    const key = this.view().container.panelKey;
+    return {
+      container: this.manager.registry.getContainerRef(this.ownerKey()),
+      panel: key ? this.manager.registry.getPanelRef(key) : null,
+    };
+  });
+
+  protected readonly tabPresentations = computed(() => {
+    const appearance = this.appearance();
+    return new Map(
+      this.view().tabs.map((tab) => {
+        const local = this.appearances.at({ tabId: tab.id });
+        const context: SplitTabAppearanceContext = {
+          ...this.panelContext(),
+          tab: tab.ref.tab(),
+          label: tab.label,
+        };
+        const closeContext: SplitTabAppearanceContext = {
+          ...context,
+          action: {
+            label: `${this.labels.closeTab}: ${tab.label}`,
+            ariaHidden: true,
+            tabIndex: -1,
+            stopDrag: true,
+            run: (event) => this.closeTab(event, tab),
+          },
+        };
+        const moveContext: SplitTabAppearanceContext = {
+          ...context,
+          action: { label: 'Mover conteúdo' },
+        };
+        return [
+          tab.id,
+          {
+            local,
+            context,
+            templates: { ...appearance.tabTemplates, ...local.tabTemplates },
+            closeVisible: (local.actions?.closeTab ?? appearance.actions?.closeTab) !== false,
+            moveVisible: (local.actions?.move ?? appearance.actions?.move) !== false,
+            closeContext,
+            moveContext,
+          },
+        ];
+      }),
+    );
+  });
+
+  protected readonly panelButtons = computed(() => {
+    const actions = this.appearance().actions;
+    const expanded = this.expanded();
+    const gesture = this.gestureAxis();
+    return {
+      gesture:
+        gesture && !expanded && actions?.gesture !== false
+          ? this.panelButton(
+              'gestureIcon',
+              'gestureButton',
+              'gesture',
+              'split-gesture-handle',
+              '',
+              {
+                label: 'Arrastar ou usar as setas para ajustar o painel',
+                gestureAxis: gesture.axis,
+                pointerdown: (event) => this.engine.startPanelGesture(this.view().key, event),
+                pointermove: (event) => this.engine.updatePanelGesture(event),
+                pointerup: (event) => this.engine.finishPanelGesture(event),
+                pointercancel: (event) => this.engine.cancelPanelPointer(event),
+                keydown: (event) => this.engine.handlePanelGestureKey(this.view().key, event),
+              },
+            )
+          : null,
+      menu:
+        this.modes().length && actions?.menu !== false
+          ? this.panelButton(
+              'menuIcon',
+              'menuButton',
+              'menu-trigger',
+              'split-panel-menu-button',
+              '⋯',
+              {
+                label: 'Opções do painel',
+                popup: 'menu',
+                expanded: this.menuOpen(),
+                run: (event) => {
+                  const menu = this.panelMenu()?.nativeElement;
+                  if (menu) this.toggleMenu(event, menu);
+                },
+              },
+            )
+          : null,
+      expand:
+        this.view().canExpand && actions?.expand !== false
+          ? this.panelButton(
+              'expandIcon',
+              'expandButton',
+              'expand',
+              'split-expand-button',
+              expanded ? '⤡' : '⤢',
+              {
+                label: expanded ? this.labels.restore : this.labels.expand,
+                pressed: expanded,
+                disabled: this.view().dragging,
+                run: () => this.toggleExpand(),
+              },
+            )
+          : null,
+      closeAll:
+        actions?.closeAll !== false
+          ? this.panelButton(
+              'closeAllIcon',
+              'closeAllButton',
+              'close-all',
+              'split-close-all-button',
+              '⨯',
+              {
+                label: this.labels.closeAll,
+                disabled: this.view().closingAll || !this.hasClosableTabs(),
+                run: () => this.closeAll(),
+              },
+            )
+          : null,
+    };
+  });
+
+  private panelButton(
+    icon: SplitPanelSlot,
+    replacement: SplitPanelSlot,
+    part: string,
+    className: string,
+    glyph: string,
+    action: SplitAppearanceAction,
+  ) {
+    const templates = this.appearance().panelTemplates;
+    return {
+      icon: templates?.[icon],
+      replacement: templates?.[replacement],
+      part,
+      className,
+      glyph,
+      context: { ...this.panelContext(), action },
+    };
+  }
 
   readonly enterPredicate = (drag: CdkDrag<SplitWindowRef>): boolean =>
     this.manager.canDrop(drag.data, this.view().key);
@@ -295,7 +561,19 @@ export class SplitTabStripComponent {
     });
   }
 
-  onDragStarted(ref: SplitWindowRef): void {
+  onDragStarted(event: CdkDragStart<SplitWindowRef>, variables?: SplitCssVariables): void {
+    const ref = event.source.data;
+    const placeholder = event.source.getPlaceholderElement();
+    const root = placeholder.getRootNode() as Document | ShadowRoot;
+    const preview = [...root.querySelectorAll<HTMLElement>('.split-drag-preview')].find(
+      (element) => element.dataset['tabId'] === ref.id,
+    );
+    if (preview) {
+      const values = { ...readAppearanceTokens(placeholder), ...variables };
+      for (const [name, value] of Object.entries(values)) {
+        if (typeof value === 'string') preview.style.setProperty(name, value);
+      }
+    }
     this.engine.startDrag(ref, this.dropList());
   }
 

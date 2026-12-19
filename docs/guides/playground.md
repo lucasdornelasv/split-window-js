@@ -1,5 +1,7 @@
 # Playground
 
+A seção **Aparência e templates** aplica receitas ou variáveis por aplicação, Container, Painel ou Aba. Abra um Content no Container selecionado para editar os escopos de Painel e Aba. Troque ícones ou botões, adicione um badge e copie o CSS ou os templates Angular. **Restaurar aparência** limpa apenas o escopo selecionado. Veja o [catálogo e os contratos de aparência](aparencia.md).
+
 O playground monta, numa tela só, qualquer combinação de containers e de opções. Ele tem oito containers de exemplo:
 
 - três da página: `esquerdo`, `direito` e `inferior`, em hosts ao lado e abaixo de um "conteúdo da página", para experimentar `push`, `overlay` e `dialog`;

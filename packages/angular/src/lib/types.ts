@@ -26,6 +26,7 @@ import type {
   SplitModeSettings,
 } from './modes/container-mode';
 import type { SplitAnimationEngineEntry } from './tokens';
+import type { SplitAppearance } from './appearance/split-appearance';
 
 /** What `open()` accepts. */
 export type SplitContent<T = unknown> = Type<T> | TemplateRef<any>;
@@ -141,6 +142,8 @@ export type SplitLabelsInput = Partial<SplitWindowLabels> | (() => Partial<Split
 export interface SplitWindowAngularConfig extends Omit<SplitWindowConfigInput, 'labels'> {
   /** Texts of the library, or a factory run in an injection context. */
   labels?: SplitLabelsInput;
+  /** Default appearance shared by Containers, Panels and Tabs owned by this provider. */
+  appearance?: SplitAppearance;
   /**
    * Body containers enabled when the registry is created, without a `provideAppInitializer`:
    * `true` enables `body-right` as default and `body-dialog`; an object enables

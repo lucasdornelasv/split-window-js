@@ -10,11 +10,14 @@ import {
   RendererStyleFlags2,
   TemplateRef,
   createComponent,
+  computed,
+  effect,
   inject,
   reflectComponentType,
   signal,
   type ComponentRef,
   type EmbeddedViewRef,
+  type EffectRef,
   type Renderer2,
   type Type,
   type ViewRef,
@@ -34,6 +37,7 @@ import {
   animationPhase,
   SplitInvalidOptionError,
   SplitStyleStash,
+  toClassList,
   type ContainerState,
   type SplitAnimationEngine,
   type SplitAnimationContext,
@@ -45,6 +49,8 @@ import {
 import { SplitActiveContentRef } from '../active-refs/split-active-content-ref';
 import { SplitActiveContainerRef, SplitActivePanelRef } from '../active-refs/split-active-parents';
 import type { SplitContainerElements } from '../animation/animation-engine';
+import { SplitAppearanceRegistry } from '../appearance/split-appearance-registry';
+import { scopedAppearanceTokens } from '../appearance/split-appearance-tokens';
 import { axisOf, type SplitModeContext } from '../modes/container-mode';
 import { SplitModeResolver, type SplitResolvedMode } from '../modes/mode-resolver';
 import { SplitContainerComponent } from '../shell/split-container.component';
@@ -89,6 +95,7 @@ export interface AngularTabHandle {
   active: SplitActiveContentRef;
   /** Container the panel is in. */
   containerKey: string | null;
+  appearanceEffect?: EffectRef;
 }
 
 /** Mode of a container and the static classes and styles it put on the elements. */
@@ -130,6 +137,7 @@ export interface SplitShellEntry {
   /** Context of the applied open layout; `null` while closed. */
   modeCtx: SplitModeContext | null;
   scrollLock?: { target: HTMLElement; release: () => void };
+  appearanceEffect?: EffectRef;
 }
 
 interface PanelGesture {
@@ -233,6 +241,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   protected readonly renderer: Renderer2 = inject(RendererFactory2).createRenderer(null, null);
   /** Writer of the style stashes (modes included), backed by the renderer. */
   protected readonly domWriter = rendererDomWriter(this.renderer);
+  private readonly appearances = inject(SplitAppearanceRegistry);
   readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
   protected readonly shells = new Map<string, SplitShellEntry>();
@@ -347,6 +356,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     this.placeDialog(entry, container);
     this.syncBackdrop(entry);
     this.applyStatic(display, this.staticElements(entry));
+    this.bindPanelAppearance(entry, container);
     this.ensureLayer();
   }
 
@@ -400,6 +410,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     this.placeDialog(entry, container);
     this.syncBackdrop(entry);
     this.applyStatic(entry.display, this.staticElements(entry));
+    this.bindPanelAppearance(entry, container);
     this.setVisible(entry, container.open);
     if (container.open) {
       this.opened.delete(container.key);
@@ -447,6 +458,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       }
       this.syncBackdrop(entry);
       this.applyStatic(entry.display, this.staticElements(entry));
+      this.bindPanelAppearance(entry, container);
       if (wasOpen) {
         this.applyLayout(entry, container);
         this.updateBackdropStack();
@@ -689,6 +701,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   protected destroyShell(key: string): void {
     const entry = this.shells.get(key);
     if (!entry) return;
+    entry.appearanceEffect?.destroy();
     this.cancelPanelGesture(key);
     this.gestureExit.delete(key);
     this.gestureSettles.get(entry.shell)?.cancel();
@@ -763,6 +776,58 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
 
   private staticElements(entry: SplitShellEntry) {
     return { host: entry.home, shell: entry.shell, backdrop: entry.backdrop };
+  }
+
+  /** Detached elements need the same scope as the shell they belong to. */
+  private bindPanelAppearance(
+    entry: SplitShellEntry,
+    container: ContainerState<HTMLElement>,
+  ): void {
+    entry.appearanceEffect?.destroy();
+    const parts = [entry.dialogLayer ?? entry.bodyHost, entry.backdrop].filter(
+      (element): element is HTMLElement => element != null,
+    );
+    if (!parts.length) return;
+    const key = container.containerKey ?? container.key;
+    if (entry.backdrop) {
+      this.renderer.setAttribute(entry.backdrop, 'data-split-part', 'backdrop');
+      this.renderer.setAttribute(entry.backdrop, 'data-container-key', key);
+      if (container.panelKey)
+        this.renderer.setAttribute(entry.backdrop, 'data-panel-key', container.panelKey);
+    }
+    const resolvedAppearance = computed(() => this.appearances.resolve(key, container.panelKey));
+    entry.appearanceEffect = effect(
+      (cleanup) => {
+        const appearance = resolvedAppearance();
+        const scopes = parts.map((part) => {
+          const parent = part.parentElement;
+          return parent && !entry.home.contains(parent)
+            ? scopedAppearanceTokens(entry.home, parent)
+            : {};
+        });
+        const stash = new SplitStyleStash(this.domWriter);
+        for (const [index, part] of parts.entries()) {
+          stash.addClass(part, ...toClassList(appearance.className));
+          for (const [name, value] of Object.entries({
+            ...scopes[index],
+            ...appearance.variables,
+          })) {
+            if (
+              typeof value === 'string' &&
+              !(
+                part === entry.backdrop &&
+                entry.display.resolved.backdrop?.blur &&
+                name === '--split-backdrop-filter'
+              )
+            ) {
+              stash.set(part, name, value);
+            }
+          }
+        }
+        cleanup(() => stash.restore());
+      },
+      { injector: this.environmentInjector },
+    );
   }
 
   /** Classes and styles of the mode that stay while the container exists. */
@@ -1322,6 +1387,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
 
   protected destroyTab(handle: unknown): void {
     const h = handle as AngularTabHandle;
+    h.appearanceEffect?.destroy();
     this.detach(h.panel);
     h.view?.destroy(); // also detaches it from the ApplicationRef
     h.containerKey = null;
@@ -1356,6 +1422,8 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const active = new SplitActiveContentRef(ref);
     const panel = this.createElement('div', 'split-tab-panel');
     this.renderer.setAttribute(panel, 'id', `${tab.id}-panel`);
+    this.renderer.setAttribute(panel, 'data-split-part', 'tab-content');
+    this.renderer.setAttribute(panel, 'data-split-content-id', tab.id);
     this.renderer.setAttribute(panel, 'role', 'tabpanel');
     this.renderer.setAttribute(panel, 'aria-labelledby', `${tab.id}-tab`);
     this.setHidden(panel, true);
@@ -1408,6 +1476,19 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       ref._setComponentInstance(componentRef.instance);
     }
     this.appRef.attachView(handle.view);
+    const resolvedAppearance = computed(() => this.appearances.at({ tabId: tab.id }));
+    handle.appearanceEffect = effect(
+      (cleanup) => {
+        const appearance = resolvedAppearance();
+        const stash = new SplitStyleStash(this.domWriter);
+        stash.addClass(panel, ...toClassList(appearance.className));
+        for (const [name, value] of Object.entries(appearance.variables ?? {})) {
+          if (typeof value === 'string') stash.set(panel, name, value);
+        }
+        cleanup(() => stash.restore());
+      },
+      { injector: this.environmentInjector },
+    );
     // Inactive until the core activates it.
     handle.cd.detach();
     return handle;
@@ -1497,6 +1578,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const originalParent = shell.parentElement ?? entry.home;
     const originalNext = shell.nextSibling;
     let movedToLayer = false;
+    const appearance = new SplitStyleStash(this.domWriter);
 
     const boundsRect = (): SplitRect => {
       const viewport = { x: 0, y: 0, width: win.innerWidth, height: win.innerHeight };
@@ -1527,7 +1609,10 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       }
       // An ancestor with transform/filter/contain/... makes `fixed` relative to it.
       if (!movedToLayer && !rectsMatch(toRect(shell.getBoundingClientRect()), rect)) {
-        moveNode(this.getExpandLayer(), shell, null, this.renderer);
+        const layer = this.getExpandLayer();
+        const variables = scopedAppearanceTokens(originalParent, layer);
+        moveNode(layer, shell, null, this.renderer);
+        for (const [name, value] of Object.entries(variables)) appearance.set(layer, name, value);
         movedToLayer = true;
       }
     };
@@ -1553,6 +1638,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     return () => {
       unlistenResize();
       observer?.disconnect();
+      appearance.restore();
       this.renderer.removeClass(shell, 'split-container--expanded');
       this.renderer.removeClass(entry.home, 'split-host--expanded');
       for (const prop of ['position', 'left', 'top', 'width', 'height']) {
