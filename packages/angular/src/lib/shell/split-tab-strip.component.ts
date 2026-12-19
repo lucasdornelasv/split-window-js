@@ -175,6 +175,7 @@ import { SPLIT_TAB_STRIP_STYLES } from './split-styles';
           @if (manager.canDragContent(tab.ref) && presentation.moveVisible) {
             <div
               cdkDrag
+              data-split-part="tab"
               [cdkDragData]="tab.ref"
               [cdkDragDisabled]="!manager.canDragContent(tab.ref)"
               cdkDragPreviewClass="split-drag-preview"
@@ -569,7 +570,8 @@ export class SplitTabStripComponent {
       (element) => element.dataset['tabId'] === ref.id,
     );
     if (preview) {
-      const values = { ...readAppearanceTokens(placeholder), ...variables };
+      preview.setAttribute('data-split-part', 'drag-preview');
+      const values = { ...variables, ...readAppearanceTokens(placeholder) };
       for (const [name, value] of Object.entries(values)) {
         if (typeof value === 'string') preview.style.setProperty(name, value);
       }

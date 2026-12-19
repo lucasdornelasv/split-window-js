@@ -789,11 +789,17 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     );
     if (!parts.length) return;
     const key = container.containerKey ?? container.key;
-    if (entry.backdrop) {
-      this.renderer.setAttribute(entry.backdrop, 'data-split-part', 'backdrop');
-      this.renderer.setAttribute(entry.backdrop, 'data-container-key', key);
+    for (const part of parts) {
+      const name =
+        part === entry.backdrop
+          ? 'backdrop'
+          : part === entry.dialogLayer
+            ? 'dialog-layer'
+            : 'body-host';
+      this.renderer.setAttribute(part, 'data-split-part', name);
+      this.renderer.setAttribute(part, 'data-container-key', key);
       if (container.panelKey)
-        this.renderer.setAttribute(entry.backdrop, 'data-panel-key', container.panelKey);
+        this.renderer.setAttribute(part, 'data-panel-key', container.panelKey);
     }
     const resolvedAppearance = computed(() => this.appearances.resolve(key, container.panelKey));
     entry.appearanceEffect = effect(

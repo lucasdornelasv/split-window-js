@@ -41,6 +41,8 @@ type TokenGroup = keyof typeof GROUPS;
 type Scope = 'application' | 'container' | 'panel' | 'tab';
 type CloseStyle = 'default' | 'icon' | 'button';
 
+const PANEL_PARTS = ['panel', 'body-host', 'dialog-layer', 'backdrop'];
+
 function scopeDepth(target: SplitAppearanceTarget): number {
   if (target === 'application') return 0;
   if ('containerKey' in target) return 1;
@@ -62,18 +64,15 @@ function selector(target: SplitAppearanceTarget): string {
   if ('containerKey' in target) {
     const owner = JSON.stringify(target.containerKey);
     return [
-      `[data-split-part="panel"][data-container-key=${owner}]`,
-      `[data-split-part="backdrop"][data-container-key=${owner}]`,
+      ...PANEL_PARTS.map((part) => `[data-split-part="${part}"][data-container-key=${owner}]`),
       `[data-split-part="drop-zone"][data-split-owner-key=${owner}]`,
     ].join(',\n');
   }
   if ('panelKey' in target) {
     const panel = JSON.stringify(target.panelKey);
-    return [
-      `[data-split-part="panel"][data-panel-key=${panel}]`,
-      `[data-split-part="backdrop"][data-panel-key=${panel}]`,
-      `[data-split-part="drop-zone"][data-panel-key=${panel}]`,
-    ].join(',\n');
+    return [...PANEL_PARTS, 'drop-zone']
+      .map((part) => `[data-split-part="${part}"][data-panel-key=${panel}]`)
+      .join(',\n');
   }
   const tab = JSON.stringify(target.tabId);
   return `[data-split-part="tab"][data-tab-id=${tab}],\n[data-split-content-id=${tab}]`;

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { container, gotoPage, tabRole } from './helpers';
+import { container, dragTab, gotoPage, tab, tabRole } from './helpers';
 
 test.describe('Aparência da biblioteca', () => {
   test('CSS ajusta toolbar e botões sem alterar o padrão do outro painel', async ({ page }) => {
@@ -59,11 +59,34 @@ test.describe('Aparência da biblioteca', () => {
     ).toHaveCSS('background-color', 'rgba(2, 6, 23, 0.7)');
     await page.keyboard.press('Escape');
     await expect(container(page, 'body-dialog')).not.toBeVisible();
+    await page.addStyleTag({
+      content:
+        '[data-split-part="body-host"][data-container-key="body-right"] { --split-body-z-index: 1200; }',
+    });
+    await page.getByRole('button', { name: 'Abrir painel ciano' }).click();
+    await expect(
+      page.locator('[data-split-part="body-host"][data-container-key="body-right"]'),
+    ).toHaveCSS('z-index', '1200');
+    const body = container(page, 'body-right');
+    await body.getByRole('button', { name: 'Fechar todas as abas' }).click();
+    await expect(body).not.toBeVisible();
 
     const source = container(page, 'tema-templates');
     await source.getByRole('tab', { name: 'Detalhes Prioritária' }).click();
     await source.getByRole('textbox', { name: 'Rascunho' }).fill('Preservar');
-    await page.getByRole('button', { name: 'Mover aba prioritária' }).click();
+    await dragTab(
+      page,
+      tab(page, 'tema-templates', 'Detalhes Prioritária'),
+      tab(page, 'tema-destino', 'Destino'),
+      {
+        beforeDrop: async () => {
+          await expect(page.locator('[data-split-part="drag-preview"]')).toHaveCSS(
+            'background-color',
+            'rgb(253, 230, 138)',
+          );
+        },
+      },
+    );
     const destination = container(page, 'tema-destino');
     const moved = destination.getByRole('tab', { name: 'Detalhes Prioritária' });
     await expect(moved).toBeVisible();
@@ -97,9 +120,10 @@ test.describe('Aparência da biblioteca', () => {
     await appearance.getByLabel('--split-bg', { exact: true }).fill('#fedcba');
     await expect(shell).toHaveCSS('background-color', 'rgb(18, 52, 86)');
     await expect(appearance.getByLabel('CSS gerado')).toHaveValue(/#fedcba[\s\S]*#123456/);
+    await appearance.getByLabel('Grupo de variáveis').selectOption('surface');
+    await appearance.getByLabel('--split-content-bg', { exact: true }).fill('rgb(255 0 0 / 0.5)');
 
     await appearance.getByLabel('Escopo').selectOption('tab');
-    await appearance.getByLabel('Grupo de variáveis').selectOption('surface');
     await appearance.getByLabel('--split-content-padding', { exact: true }).fill('13px');
     await expect(shell.getByRole('tabpanel')).toHaveCSS('padding-top', '13px');
     await expect(shell.locator('[data-split-part="content"]')).toHaveCSS('padding-top', '0px');

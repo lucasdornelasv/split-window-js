@@ -55,9 +55,9 @@ split-container.split-container--expanded {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  background: var(--split-content-bg, transparent);
   color: var(--split-content-fg, inherit);
 }
+split-container.split-container--empty .split-content { background: var(--split-content-bg, transparent); }
 .split-content:empty::before {
   content: attr(data-empty-label);
   position: absolute;

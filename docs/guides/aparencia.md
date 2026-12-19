@@ -33,7 +33,7 @@ Os 23 padrões originais e os valores de fallback estão na [referência do paco
 | Menu                    | `--split-menu-bg`, `--split-menu-radius`, `--split-menu-padding`, `--split-menu-shadow`, `--split-menu-item-hover-bg`                                                                                                                                                        |
 | Arraste e backdrop      | `--split-drag-preview-bg`, `--split-drag-preview-radius`, `--split-drag-placeholder-opacity`, `--split-drop-zone-bg`, `--split-drop-zone-border-color`, `--split-backdrop-bg`, `--split-backdrop-color`, `--split-backdrop-color-opacity`, `--split-backdrop-filter`         |
 
-Para seletores próprios, use `data-split-part` para identificar a parte e `data-container-key`, `data-panel-key`, `data-tab-id` ou `data-split-content-id` quando aplicáveis. A zona de soltura identifica o Container dono em `data-split-owner-key`.
+Para seletores próprios, use `data-split-part` para identificar a parte e `data-container-key`, `data-panel-key`, `data-tab-id` ou `data-split-content-id` quando aplicáveis. Para camadas empilhadas, use as partes `body-host`, `dialog-layer` e `backdrop`. A zona de soltura identifica o Container dono em `data-split-owner-key`.
 
 Posicionamento, tamanhos calculados e permissões continuam configurados nas APIs de layout e comportamento. Use as opções de `backdrop` para clique fora, bloqueio e blur. Consulte a [referência de animação CSS](../../packages/css-animation/README.md) para duração, delay e easing do motor CSS.
 

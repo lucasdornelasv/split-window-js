@@ -71,7 +71,7 @@ class ThemeContentComponent {}
               class="theme-host"
               [splitContainer]="'tema-' + recipe.id"
               [splitContainerOptions]="options"
-              [splitAppearance]="{ variables: recipe.variables }"
+              [style]="recipe.variables"
             ></div>
           </article>
         }
@@ -162,6 +162,7 @@ class ThemeContentComponent {}
     .theme-host {
       min-width: 0;
       height: 8.5rem;
+      --demo-priority-preview: #fde68a;
     }
     .body-actions,
     .theme-grid {
@@ -192,7 +193,10 @@ export class ThemeGalleryComponent {
   protected readonly options: SplitContainerOptions = { closeWhenEmpty: false };
   protected readonly templateAppearance = { actions: { expand: false } };
   protected readonly priorityAppearance = {
-    variables: { '--split-tab-active-indicator': '#b45309' },
+    variables: {
+      '--split-tab-active-indicator': '#b45309',
+      '--split-drag-preview-bg': 'var(--demo-priority-preview, #fffbeb)',
+    },
   };
   protected readonly priority = signal<SplitWindowRef | null>(null);
   protected readonly themeCode = this.recipes
