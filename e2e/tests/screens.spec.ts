@@ -297,11 +297,12 @@ test.describe('Modos e animação', () => {
         await page.locator(`[data-field="${phase}-duration"]`).fill('800');
       }
       await page.locator('[data-field="target"]').selectOption(key);
-      // On every frame: where the panel is, how much of it shows and how much the page moved.
+      // Read the panel and push layout at fixed points in each transition.
       await page.evaluate((containerKey) => {
         type Sample = { right: number; shown: number; pushed: number };
         const w = window as unknown as { samples: Sample[] };
         w.samples = [];
+        const sampled = new WeakSet<Animation>();
         const start = parseFloat(getComputedStyle(document.body).paddingRight);
         // A clip-path inset component: px, % of the width or calc(% + px).
         const length = (value: string, width: number) => {
@@ -309,33 +310,57 @@ test.describe('Modos e animação', () => {
           const px = /(-?[\d.]+)px/.exec(value);
           return (percent ? (Number(percent[1]) * width) / 100 : 0) + (px ? Number(px[1]) : 0);
         };
-        const tick = () => {
+        const sampleTransition = () => {
           const shell = document.querySelector<HTMLElement>(
             `split-container[data-container-key="${containerKey}"]`,
           );
-          // Only during the transitions, so the page stays light.
-          if (shell?.classList.contains('split-animating')) {
-            const rect = shell.getBoundingClientRect();
-            const clip = getComputedStyle(shell).clipPath;
-            const parts = clip.startsWith('inset(') ? clip.slice(6, -1).split(/ (?![^(]*\))/) : [];
-            // inset(top right bottom left): the left inset hides the content side.
-            const hidden = parts.length === 4 ? length(parts[3], rect.width) : 0;
-            // A host in push clips the panel itself.
-            const host = shell.parentElement!.getBoundingClientRect();
-            const clipped = Math.max(
-              0,
-              Math.min(rect.right, host.right) - Math.max(rect.left, host.left),
-            );
-            const shown = parts.length === 4 ? rect.width - hidden : Math.min(clipped, rect.width);
-            w.samples.push({
-              right: rect.right,
-              shown,
-              pushed: parseFloat(getComputedStyle(document.body).paddingRight) - start,
+          const host = shell?.parentElement;
+          if (!host || !shell.classList.contains('split-animating')) return;
+          const [motion] = shell.getAnimations();
+          if (!motion || sampled.has(motion)) return;
+          sampled.add(motion);
+          const animations = [motion, ...host.getAnimations(), ...document.body.getAnimations()];
+          const times = animations.map((animation) => animation.currentTime);
+          try {
+            for (const animation of animations) animation.pause();
+            for (const progress of [0.25, 0.5, 0.75]) {
+              for (const animation of animations) {
+                const { delay, activeDuration } = animation.effect!.getComputedTiming();
+                animation.currentTime = Number(delay ?? 0) + Number(activeDuration) * progress;
+              }
+              const rect = shell.getBoundingClientRect();
+              const clip = getComputedStyle(shell).clipPath;
+              const parts = clip.startsWith('inset(')
+                ? clip.slice(6, -1).split(/ (?![^(]*\))/)
+                : [];
+              // inset(top right bottom left): the left inset hides the content side.
+              const hidden = parts.length === 4 ? length(parts[3], rect.width) : 0;
+              // A host in push clips the panel itself.
+              const hostRect = host.getBoundingClientRect();
+              const clipped = Math.max(
+                0,
+                Math.min(rect.right, hostRect.right) - Math.max(rect.left, hostRect.left),
+              );
+              const shown =
+                parts.length === 4 ? rect.width - hidden : Math.min(clipped, rect.width);
+              w.samples.push({
+                right: rect.right,
+                shown,
+                pushed: parseFloat(getComputedStyle(document.body).paddingRight) - start,
+              });
+            }
+          } finally {
+            animations.forEach((animation, index) => {
+              animation.currentTime = times[index] ?? 0;
+              animation.play();
             });
           }
-          requestAnimationFrame(tick);
         };
-        tick();
+        new MutationObserver(sampleTransition).observe(document.body, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class'],
+        });
       }, key);
       const shell = container(page, key);
       await page.locator('[data-action="open"]').click();
