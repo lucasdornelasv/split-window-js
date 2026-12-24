@@ -321,13 +321,12 @@ test.describe('Modos e animação', () => {
           sampled.add(motion);
           const animations = [motion, ...host.getAnimations(), ...document.body.getAnimations()];
           const times = animations.map((animation) => animation.currentTime);
+          const { delay, activeDuration } = motion.effect!.getComputedTiming();
           try {
             for (const animation of animations) animation.pause();
             for (const progress of [0.25, 0.5, 0.75]) {
-              for (const animation of animations) {
-                const { delay, activeDuration } = animation.effect!.getComputedTiming();
-                animation.currentTime = Number(delay ?? 0) + Number(activeDuration) * progress;
-              }
+              const time = Number(delay ?? 0) + Number(activeDuration) * progress;
+              for (const animation of animations) animation.currentTime = time;
               const rect = shell.getBoundingClientRect();
               const clip = getComputedStyle(shell).clipPath;
               const parts = clip.startsWith('inset(')
