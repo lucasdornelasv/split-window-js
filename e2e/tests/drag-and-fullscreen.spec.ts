@@ -162,11 +162,21 @@ test.describe('Tela cheia', () => {
   }) => {
     const shell = container(page, 'janela');
     await shell.locator('.split-expand-button').click();
-    // the "area" container is right under the expanded shell
-    const areaHost = (await page.locator('[data-host="area"]').boundingBox())!;
-    await dragTab(page, tab(page, 'janela', 'janela'), { x: areaHost.x + 40, y: areaHost.y + 60 });
-    await expect(tabLabels(page, 'janela')).toHaveCount(2);
-    await expect(tabLabels(page, 'area')).toHaveCount(2);
+    await expect(shell).toHaveClass(/split-container--expanded/);
+    const covered = page.locator('[data-host="area"]');
+    await covered.scrollIntoViewIfNeeded();
+    const areaHost = (await covered.boundingBox())!;
+    const point = { x: areaHost.x + 40, y: areaHost.y + 60 };
+    expect(
+      await shell.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point),
+    ).toBe(true);
+    await dragTab(page, tab(page, 'janela', 'janela'), point, {
+      beforeDrop: async () => {
+        await expect(shell.locator('.split-expand-button')).toBeDisabled();
+      },
+    });
+    await expect(tabLabels(page, 'janela')).toHaveText(['janela', 'janela (2)']);
+    await expect(tabLabels(page, 'area')).toHaveText(['area', 'area (2)']);
     await expect(page.locator('.split-drop-zone')).toHaveCount(0);
   });
 

@@ -59,7 +59,7 @@ function explode<P extends 'show' | 'hide' | 'attention'>(
     };
     const frames = sequence([1, 0]).map((opacity) => ({ opacity }));
     const length = rows * columns;
-    if (length > 400) {
+    if (length >= 400) {
       const tiles = Array.from({ length }, (_, i) => motion(i));
       return [
         {
