@@ -2,6 +2,10 @@
 
 Os pacotes `@split-window/core`, `@split-window/css-animation`, `@split-window/keyframes-animation` e `@split-window/angular` saem juntos, com a mesma versão (semver em lockstep).
 
+## 0.10.1 — 2026-12-24
+
+- O preset `explode` usa Canvas a partir de 400 fragmentos para evitar o custo de animar centenas de cópias do painel.
+
 ## 0.10.0 — 2026-12-19
 
 - A biblioteca Angular expõe variáveis CSS de aparência para painel, toolbar, abas, botões, menu, conteúdo e arraste, e permite aplicá-las por aplicação, Container, Painel ou Aba.

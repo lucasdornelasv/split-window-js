@@ -236,7 +236,7 @@ Cada fase aceita `duration`, `delay`, `easing` e `respectReducedMotion`. A dura�
 | `pulse`    | `count` (1 a 100 pulsadas na duração total, padrão 1), `origin`, `fromScale`, `peakScale`, `peakAt` e `toScale`. |
 | `none`     | Fases instantâneas. O grupo aceita `show`, `hide` e `attention` como booleanos.                                  |
 
-O preset `explode` reconstrói o painel na entrada e o dispersa em 16 fragmentos por padrão na saída. Nas três fases, `rows` e `columns` definem a grade (1 a 100 por eixo, padrão 4). Acima de 400 fragmentos, um canvas desenha até 10.000 recortes de uma imagem do painel. Imagens externas, fontes e pseudoelementos podem aparecer diferentes durante a animação. Prefira grades menores para conteúdo complexo. Use `distance` em pixels e `rotation` em graus para fixar o deslocamento e a rotação. Ambos aceitam zero. Quando omitidos, os valores variam por fragmento. Em `attention`, os fragmentos se dispersam e voltam ao lugar sem fechar o painel. Cada fase dura 520 ms por padrão. Em `explodeOnAttentionAnim`, `count` define quantos ciclos completos cabem na duração total (1 a 100, padrão 1). Para ajustar os tempos, use o preset diretamente na configuração do Container.
+O preset `explode` reconstrói o painel na entrada e o dispersa em 16 fragmentos por padrão na saída. Nas três fases, `rows` e `columns` definem a grade (1 a 100 por eixo, padrão 4). A partir de 400 fragmentos, um canvas desenha até 10.000 recortes de uma imagem do painel. Imagens externas, fontes e pseudoelementos podem aparecer diferentes durante a animação. Prefira grades menores para conteúdo complexo. Use `distance` em pixels e `rotation` em graus para fixar o deslocamento e a rotação. Ambos aceitam zero. Quando omitidos, os valores variam por fragmento. Em `attention`, os fragmentos se dispersam e voltam ao lugar sem fechar o painel. Cada fase dura 520 ms por padrão. Em `explodeOnAttentionAnim`, `count` define quantos ciclos completos cabem na duração total (1 a 100, padrão 1). Para ajustar os tempos, use o preset diretamente na configuração do Container.
 
 ```ts
 import { explodeAnim } from '@split-window/core/animations/explode';
@@ -248,7 +248,7 @@ const animation = explodeAnim({
 });
 ```
 
-Até 400 fragmentos, os motores CSS e Keyframes criam cópias temporárias do painel. Para evitar duplicar mídia ou conteúdo incorporado, painéis com `video`, `audio`, `canvas`, `iframe`, `object` ou `embed` usam uma transição de opacidade.
+Com menos de 400 fragmentos, os motores CSS e Keyframes criam cópias temporárias do painel. Para evitar duplicar mídia ou conteúdo incorporado, painéis com `video`, `audio`, `canvas`, `iframe`, `object` ou `embed` usam uma transição de opacidade.
 
 `slide` e `collapse` usam o lado do Container por padrão e podem animar o tamanho do host e o padding do `push`. `scale` e `pulse` usam o centro como âncora padrão. Nas fases de atenção com ida e volta, `duration` cobre o movimento completo.
 

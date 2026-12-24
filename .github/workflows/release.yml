@@ -20,7 +20,6 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          registry-url: https://registry.npmjs.org
       - name: Validate the release tag and package versions
         run: npm run release -- --check
       - run: npm ci
@@ -31,4 +30,7 @@ jobs:
       - run: npm test
       - run: npm run build:angular
       - name: Publish
+        # Use the npm registry without creating a token-based .npmrc.
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org
         run: npm run release

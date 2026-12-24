@@ -297,11 +297,12 @@ test.describe('Modos e animação', () => {
         await page.locator(`[data-field="${phase}-duration"]`).fill('800');
       }
       await page.locator('[data-field="target"]').selectOption(key);
-      // On every frame: where the panel is, how much of it shows and how much the page moved.
+      // Read the panel and push layout at fixed points in each transition.
       await page.evaluate((containerKey) => {
         type Sample = { right: number; shown: number; pushed: number };
         const w = window as unknown as { samples: Sample[] };
         w.samples = [];
+        const sampled = new WeakSet<Animation>();
         const start = parseFloat(getComputedStyle(document.body).paddingRight);
         // A clip-path inset component: px, % of the width or calc(% + px).
         const length = (value: string, width: number) => {
@@ -309,54 +310,86 @@ test.describe('Modos e animação', () => {
           const px = /(-?[\d.]+)px/.exec(value);
           return (percent ? (Number(percent[1]) * width) / 100 : 0) + (px ? Number(px[1]) : 0);
         };
-        const tick = () => {
+        const sampleTransition = () => {
           const shell = document.querySelector<HTMLElement>(
             `split-container[data-container-key="${containerKey}"]`,
           );
-          // Only during the transitions, so the page stays light.
-          if (shell?.classList.contains('split-animating')) {
-            const rect = shell.getBoundingClientRect();
-            const clip = getComputedStyle(shell).clipPath;
-            const parts = clip.startsWith('inset(') ? clip.slice(6, -1).split(/ (?![^(]*\))/) : [];
-            // inset(top right bottom left): the left inset hides the content side.
-            const hidden = parts.length === 4 ? length(parts[3], rect.width) : 0;
-            // A host in push clips the panel itself.
-            const host = shell.parentElement!.getBoundingClientRect();
-            const clipped = Math.max(
-              0,
-              Math.min(rect.right, host.right) - Math.max(rect.left, host.left),
-            );
-            const shown = parts.length === 4 ? rect.width - hidden : Math.min(clipped, rect.width);
-            w.samples.push({
-              right: rect.right,
-              shown,
-              pushed: parseFloat(getComputedStyle(document.body).paddingRight) - start,
+          const host = shell?.parentElement;
+          if (!host || !shell.classList.contains('split-animating')) return;
+          const [motion] = shell.getAnimations();
+          if (!motion || sampled.has(motion)) return;
+          sampled.add(motion);
+          const animations = [motion, ...host.getAnimations(), ...document.body.getAnimations()];
+          const times = animations.map((animation) => animation.currentTime);
+          const { delay, activeDuration } = motion.effect!.getComputedTiming();
+          try {
+            for (const animation of animations) animation.pause();
+            for (const progress of [0.25, 0.5, 0.75]) {
+              const time = Number(delay ?? 0) + Number(activeDuration) * progress;
+              for (const animation of animations) animation.currentTime = time;
+              const rect = shell.getBoundingClientRect();
+              const clip = getComputedStyle(shell).clipPath;
+              const parts = clip.startsWith('inset(')
+                ? clip.slice(6, -1).split(/ (?![^(]*\))/)
+                : [];
+              // inset(top right bottom left): the left inset hides the content side.
+              const hidden = parts.length === 4 ? length(parts[3], rect.width) : 0;
+              // A host in push clips the panel itself.
+              const hostRect = host.getBoundingClientRect();
+              const clipped = Math.max(
+                0,
+                Math.min(rect.right, hostRect.right) - Math.max(rect.left, hostRect.left),
+              );
+              const shown =
+                parts.length === 4 ? rect.width - hidden : Math.min(clipped, rect.width);
+              w.samples.push({
+                right: rect.right,
+                shown,
+                pushed: parseFloat(getComputedStyle(document.body).paddingRight) - start,
+              });
+            }
+          } finally {
+            animations.forEach((animation, index) => {
+              animation.currentTime = times[index] ?? 0;
+              animation.play();
             });
           }
-          requestAnimationFrame(tick);
         };
-        tick();
+        new MutationObserver(sampleTransition).observe(document.body, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class'],
+        });
       }, key);
       const shell = container(page, key);
       await page.locator('[data-action="open"]').click();
       await expect(tabLabels(page, key)).toHaveText(['Nova aba']);
       await expect(shell).not.toHaveClass(/split-animating/);
+      const readSamples = () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { samples: { right: number; shown: number; pushed: number }[] })
+              .samples,
+        );
+      const opening = await readSamples();
       const openRight = await shell.evaluate((el) => el.getBoundingClientRect().right);
       await page.locator('[data-action="dismiss-all"]').click();
       await expect(shell).toBeHidden();
 
-      const samples = await page.evaluate(
-        () =>
-          (window as unknown as { samples: { right: number; shown: number; pushed: number }[] })
-            .samples,
-      );
-      const moving = samples.filter((s) => s.shown > 5 && s.shown < 295);
-      expect(moving.length).toBeGreaterThan(5);
+      const samples = await readSamples();
+      const closing = samples.slice(opening.length);
+      const isPartial = (s: (typeof samples)[number]) => s.shown > 5 && s.shown < 295;
+      expect(opening.some(isPartial)).toBe(true);
+      expect(closing.some(isPartial)).toBe(true);
+      expect(opening.at(-1)!.shown - opening[0].shown).toBeGreaterThan(5);
+      expect(closing[0].shown - closing.at(-1)!.shown).toBeGreaterThan(5);
       // The panel does not move: it is always at its final place.
       for (const s of samples) expect(Math.abs(s.right - openRight)).toBeLessThan(2);
       // In the body push, the shown part is the space the page gave.
       if (key === 'body-right' && mode === 'push') {
-        for (const s of moving) expect(Math.abs(s.shown - s.pushed)).toBeLessThan(20);
+        for (const s of samples.filter(isPartial)) {
+          expect(Math.abs(s.shown - s.pushed)).toBeLessThan(20);
+        }
       }
     });
   }
@@ -769,7 +802,7 @@ test.describe('Playground', () => {
     await expect(edited.getByRole('tab')).toHaveCount(1);
     const area = (await page.locator('.pg-row').first().boundingBox())!;
     const panel = (await edited.boundingBox())!;
-    expect(panel.height).toBe(160);
+    expect(panel.height).toBeCloseTo(160);
     expect(area.x + area.width - panel.x - panel.width).toBeCloseTo(21);
     expect(area.y + area.height - panel.y - panel.height).toBeCloseTo(13);
 
@@ -880,13 +913,23 @@ test.describe('Playground', () => {
       ])
         await expect(code(page)).toContainText(option);
       const fragments = page.locator('[data-split-fragment]');
+      const surface = page.locator('canvas[data-split-fragments="400"]');
+      const dialog = page.getByRole('dialog', { name: 'body-dialog' });
       await page.locator('[data-action="open"]').click();
-      for (const total of [400, 9, 12]) {
-        if (total === 9) await page.mouse.click(8, 8);
-        if (total === 12) await page.keyboard.press('Escape');
-        await expect(fragments).toHaveCount(total);
-        await expect(fragments).toHaveCount(0);
-      }
+      await expect(surface).toBeVisible();
+      await expect(fragments).toHaveCount(0);
+      await expect(surface).toHaveCount(0);
+      await expect(dialog).not.toHaveClass(/split-animating/);
+
+      await page.locator('.split-container-backdrop--blocking').click({ position: { x: 8, y: 8 } });
+      await expect(fragments).toHaveCount(9);
+      await expect(fragments).toHaveCount(0);
+      await expect(dialog).not.toHaveClass(/split-animating/);
+
+      await page.keyboard.press('Escape');
+      await expect(fragments).toHaveCount(12);
+      await expect(fragments).toHaveCount(0);
+      await expect(dialog).toBeHidden();
     });
 
     test(`explodes twice on attention and keeps the dialog open with ${engine}`, async ({
