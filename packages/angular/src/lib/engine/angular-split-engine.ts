@@ -1424,7 +1424,14 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   }
 
   initializeTab(handle: unknown): void {
-    (handle as AngularTabHandle).cd?.detectChanges();
+    const { cd, view, ref } = handle as AngularTabHandle;
+    if (!cd || !view) return;
+    cd.reattach();
+    try {
+      view.detectChanges();
+    } finally {
+      if (!ref.isActive) cd.detach();
+    }
   }
 
   protected containerOfTab(handle: unknown): string | null {
@@ -1533,11 +1540,12 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   activate(handle: unknown): void {
     const h = handle as AngularTabHandle;
     this.setHidden(h.panel, false);
-    if (!h.cd) return;
+    if (!h.cd || !h.view) return;
     h.cd.reattach();
     h.cd.markForCheck();
     try {
-      h.cd.detectChanges();
+      // The host owns the component's lifecycle hooks and checks the template in order.
+      h.view.detectChanges();
     } catch (error) {
       console.error('[split-window] erro ao renderizar a aba', error);
     }

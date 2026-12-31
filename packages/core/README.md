@@ -148,7 +148,7 @@ manager.changes.subscribe((key) => {
 });
 ```
 
-Cada `SplitTabView` tem `id`, `title`, `label` (título com número), `closable`, `active` e `ref`.
+Cada `SplitTabView` retornada pelo manager tem `id`, `title`, `label` (título com número), `closable`, `active`, `canDrag` e `ref`. O valor de `canDrag` registra se o conteúdo podia iniciar um arraste quando a view foi criada.
 
 ## Arraste: `canDrop`, `moveTab`, `beginDrag`, `endDrag`
 

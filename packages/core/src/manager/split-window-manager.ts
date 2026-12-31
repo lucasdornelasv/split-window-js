@@ -502,6 +502,7 @@ export class SplitWindowManager<
         label: ref.label,
         closable: ref.closable,
         active: ref.id === activeId,
+        canDrag: this.canDragContent(ref),
         ref,
       })),
     };

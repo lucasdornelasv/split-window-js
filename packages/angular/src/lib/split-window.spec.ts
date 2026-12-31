@@ -2,6 +2,7 @@ import { firstValueFrom } from 'rxjs';
 import {
   ApplicationRef,
   Component,
+  ElementRef,
   Injector,
   TemplateRef,
   createEnvironmentInjector,
@@ -9,12 +10,16 @@ import {
   InjectionToken,
   PLATFORM_ID,
   inject,
+  effect,
   input,
   signal,
   viewChild,
+  type AfterViewInit,
   type OnDestroy,
+  type OnInit,
 } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { FormArray, FormControl } from '@angular/forms';
 import {
   SplitActiveContentRef,
   SplitActiveContainerRef,
@@ -66,6 +71,55 @@ class InputsTabComponent {
   // eslint-disable-next-line @angular-eslint/no-input-rename -- the alias is what is tested
   readonly label = input('', { alias: 'tabLabel' });
   readonly extra = signal('');
+}
+
+@Component({
+  selector: 'split-test-fee-ranges',
+  template: `
+    <p #headingElement class="fee-heading">{{ heading }}</p>
+    @for (range of ranges.controls; track range) {
+      <p class="fee-range">{{ range.value }}</p>
+    }
+  `,
+})
+class FeeRangesComponent implements OnInit, AfterViewInit {
+  private readonly headingElement = viewChild.required<ElementRef<HTMLElement>>('headingElement');
+  headingAfterViewInit: string | null = null;
+  readonly values = input.required<readonly string[]>();
+  readonly ranges = new FormArray<FormControl<string>>([]);
+  heading = '';
+  private readonly initialized = signal(false);
+
+  constructor() {
+    effect(() => {
+      if (!this.initialized()) return;
+      this.ranges.clear();
+      for (const value of this.values()) {
+        this.ranges.push(new FormControl(value, { nonNullable: true }));
+      }
+    });
+  }
+
+  ngOnInit(): void {
+    this.heading = 'Faixas de honorário';
+    this.initialized.set(true);
+  }
+
+  ngAfterViewInit(): void {
+    this.headingAfterViewInit = this.headingElement().nativeElement.textContent;
+  }
+}
+
+@Component({
+  template: `<p class="self-opening-content">{{ label() }}</p>`,
+})
+class SelfOpeningComponent implements OnInit {
+  private readonly content = inject(SplitActiveContentRef);
+  readonly label = signal('initial');
+
+  ngOnInit(): void {
+    this.content.ref.open();
+  }
 }
 
 @Component({
@@ -326,6 +380,41 @@ describe('@split-window/angular', () => {
   });
 
   describe('open', () => {
+    it.each([
+      { mode: 'dialog', values: ['Faixa 1'] },
+      { mode: 'overlay', values: ['Faixa 1', 'Faixa 2'] },
+    ] as const)(
+      'renders initialized form ranges on first open in $mode',
+      async ({ mode, values }) => {
+        registry.updateContainerOptions('main', { mode });
+        const ref = manager.open(FeeRangesComponent, { inputs: { values } });
+        expect(ref.componentInstance?.headingAfterViewInit).toBe('Faixas de honorário');
+        const host = document.querySelector('split-test-fee-ranges')!;
+        expect(host.querySelector('.fee-heading')?.textContent).toBe('Faixas de honorário');
+        expect([...host.querySelectorAll('.fee-range')].map((range) => range.textContent)).toEqual(
+          values,
+        );
+        await stable();
+      },
+    );
+
+    it('runs content initialization when creating it without opening a panel', () => {
+      const ref = manager.create(FeeRangesComponent, { inputs: { values: ['Faixa 1'] } });
+      expect(ref.isOpen).toBe(false);
+      expect(ref.componentInstance?.heading).toBe('Faixas de honorário');
+      expect(ref.componentInstance?.ranges.getRawValue()).toEqual(['Faixa 1']);
+      expect(ref.componentInstance?.headingAfterViewInit).toBe('Faixas de honorário');
+      expect(document.querySelector('split-test-fee-ranges')).toBeNull();
+    });
+
+    it('keeps change detection active when a created component opens itself during initialization', async () => {
+      const ref = manager.create(SelfOpeningComponent);
+      expect(ref.isActive).toBe(true);
+      ref.componentInstance!.label.set('updated');
+      await stable();
+      expect(mainHost().querySelector('.self-opening-content')?.textContent).toBe('updated');
+    });
+
     it('injects live refs and tracks tab display, movement and reopening of the same Content', async () => {
       registry.updateContainerOptions('main', { tabs: { showWhenMultiple: true } });
       const first = manager.create(TabComponent, { persist: true });

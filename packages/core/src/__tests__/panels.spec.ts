@@ -214,6 +214,18 @@ describe('Panel options and movement policies', () => {
     attachment.unsubscribe();
   });
 
+  it('snapshots drag eligibility and reflects policy changes in the next view', () => {
+    const { registry, controller, open } = setup();
+    registry.registerContainer('a', host());
+    const ref = open({ containerKey: 'a' });
+    const snapshot = controller.getContainerView(ref.panelKey!);
+    expect(snapshot?.tabs[0].canDrag).toBe(true);
+
+    ref.setCanMove(false);
+    expect(controller.getContainerView(ref.panelKey!)?.tabs[0].canDrag).toBe(false);
+    expect(snapshot?.tabs[0].canDrag).toBe(true);
+  });
+
   it('enforces movement presets for reordering, between Panels and across registrations', () => {
     const { registry, controller, open } = setup();
     registry.registerContainer('a', host(), { stack: { enabled: true } });

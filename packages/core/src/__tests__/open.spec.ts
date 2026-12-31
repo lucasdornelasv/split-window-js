@@ -147,7 +147,7 @@ describe('open', () => {
     expect(view.activeId).toBe(ref.id);
     expect(view.canExpand).toBe(true);
     expect(view.tabs).toEqual([
-      { id: ref.id, title: 'T', label: 'T', closable: true, active: true, ref },
+      { id: ref.id, title: 'T', label: 'T', closable: true, active: true, canDrag: true, ref },
     ]);
     const viewB = controller.getContainerView('b')!;
     expect(viewB.canExpand).toBe(false);

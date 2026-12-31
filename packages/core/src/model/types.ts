@@ -433,6 +433,8 @@ export interface SplitTabView {
   readonly label: string;
   readonly closable: boolean;
   readonly active: boolean;
+  /** Whether the Content can start a drag when this snapshot was created. */
+  readonly canDrag?: boolean;
   readonly ref: SplitWindowRef;
 }
 

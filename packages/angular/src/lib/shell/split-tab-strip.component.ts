@@ -79,7 +79,7 @@ import { SPLIT_TAB_STRIP_STYLES } from './split-styles';
             [style]="presentation.local.variables"
             cdkDrag
             [cdkDragData]="tab.ref"
-            [cdkDragDisabled]="!manager.canDragContent(tab.ref)"
+            [cdkDragDisabled]="!canDragTab(tab)"
             cdkDragPreviewClass="split-drag-preview"
             (cdkDragStarted)="onDragStarted($event, presentation.local.variables)"
             [attr.data-tab-id]="tab.id"
@@ -172,12 +172,12 @@ import { SPLIT_TAB_STRIP_STYLES } from './split-styles';
       >
         @if (activeTab(); as tab) {
           @let presentation = tabPresentations().get(tab.id)!;
-          @if (manager.canDragContent(tab.ref) && presentation.moveVisible) {
+          @if (canDragTab(tab) && presentation.moveVisible) {
             <div
               cdkDrag
               data-split-part="tab"
               [cdkDragData]="tab.ref"
-              [cdkDragDisabled]="!manager.canDragContent(tab.ref)"
+              [cdkDragDisabled]="!canDragTab(tab)"
               cdkDragPreviewClass="split-drag-preview"
               (cdkDragStarted)="onDragStarted($event, presentation.local.variables)"
               [attr.data-tab-id]="tab.id"
@@ -537,6 +537,10 @@ export class SplitTabStripComponent {
     if (menu.matches(':popover-open')) menu.hidePopover();
     if (key) this.manager.setPanelMode(key, modeKey);
     this.menuTrigger?.focus({ preventScroll: true });
+  }
+
+  protected canDragTab(tab: SplitTabView): boolean {
+    return tab.canDrag ?? this.manager.canDragContent(tab.ref);
   }
 
   activate(tab: SplitTabView): void {

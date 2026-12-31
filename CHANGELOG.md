@@ -2,6 +2,11 @@
 
 Os pacotes `@split-window/core`, `@split-window/css-animation`, `@split-window/keyframes-animation` e `@split-window/angular` saem juntos, com a mesma versão (semver em lockstep).
 
+## 0.11.1 — 2026-12-31
+
+- Componentes Angular de modais e drawers executam a inicialização antes da primeira atualização do template. Formulários preenchidos em `ngOnInit` ou em `effect` já aparecem preenchidos ao abrir.
+- A alça de mover e o estado de arraste permanecem estáveis durante a animação de saída de modais e drawers.
+
 ## 0.11.0 — 2026-12-31
 
 - Cliques em overlays acima do backdrop chegam ao alvo sem dispensar o Painel. O fechamento pelo backdrop continua disponível com ou sem bloqueio de cliques na página.

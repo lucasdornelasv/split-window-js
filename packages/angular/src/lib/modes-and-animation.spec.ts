@@ -6,6 +6,7 @@ import {
   Injectable,
   InjectionToken,
   inject,
+  provideCheckNoChangesConfig,
   type OnDestroy,
   type EnvironmentProviders,
   type Provider,
@@ -867,6 +868,46 @@ describe('modes and animations', () => {
   });
 
   describe('closing with closeWhenEmpty', () => {
+    it.each([
+      { mode: 'dialog', tabs: false },
+      { mode: 'overlay', tabs: false },
+      { mode: 'overlay', tabs: true },
+    ] as const)(
+      'keeps drag controls stable during exit in $mode with tabs=$tabs',
+      async ({ mode, tabs }) => {
+        setup(undefined, [provideCheckNoChangesConfig({ exhaustive: true })]);
+        const { fn, finish } = controlledEngine();
+        registry.registerContainer('a', hostEl(), {
+          mode,
+          tabs: { enabled: tabs },
+          animationEngine: fn,
+          closeWhenEmpty: true,
+        });
+        const ref = manager.open(Tab, { containerKey: 'a' });
+        await finish();
+        tick();
+
+        const el = shell(mode === 'dialog' ? ref.panelKey! : 'a');
+        const selector = tabs ? '[role="tab"]' : '[data-split-part="move-content"]';
+        const control = el.querySelector(selector);
+        expect(control).not.toBeNull();
+        expect(control?.closest('.cdk-drag')?.classList.contains('cdk-drag-disabled')).toBe(false);
+
+        expect(await ref.close()).toBe(true);
+        expect(manager.canDragContent(ref)).toBe(false);
+        expect(el.hidden).toBe(false);
+        expect(el.hasAttribute('inert')).toBe(true);
+        expect(() => tick()).not.toThrow();
+        expect(el.querySelector(selector)).toBe(control);
+        expect(control?.closest('.cdk-drag')?.classList.contains('cdk-drag-disabled')).toBe(false);
+
+        await finish();
+        tick();
+        expect(el.hidden).toBe(true);
+        expect(el.isConnected && el.querySelector(selector)).toBeFalsy();
+      },
+    );
+
     it('the last tab stays visible while the container hides, then is destroyed', async () => {
       const { fn, finish } = controlledEngine();
       registry.registerContainer('a', hostEl(), {
