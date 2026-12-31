@@ -20,11 +20,7 @@ import {
   type SplitContainerOptions,
   type SplitPanelSize,
 } from '../model/types.js';
-import {
-  validateBackdrop,
-  validateContainerKey,
-  validateContainerOptions,
-} from '../model/validation.js';
+import { validateContainerKey, validateContainerOptions } from '../model/validation.js';
 import { SplitContainerRef, SplitPanelRef } from '../manager/split-hierarchy-refs.js';
 import { SplitContainerStack } from '../stack/split-container-stack.js';
 import { SplitModeResolver } from '../modes/mode-resolver.js';
@@ -219,10 +215,8 @@ export class SplitContainerRegistry<THost = unknown> {
         side,
         options: { ...local, mode: input },
       });
-      validateBackdrop(
-        this.modeResolver.settingsFor(kind, selection, local).backdrop,
-        `allowedModes.${modeKey}.backdrop`,
-      );
+      const { backdrop, closeOnEscape } = this.modeResolver.settingsFor(kind, selection, local);
+      validateContainerOptions({ backdrop, closeOnEscape }, `allowedModes.${modeKey}.`);
       this.modeResolver.rememberAlternative(options, input, selection);
     }
   }

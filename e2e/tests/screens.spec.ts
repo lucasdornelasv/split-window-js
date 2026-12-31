@@ -662,6 +662,48 @@ test.describe('Erros', () => {
 });
 
 test.describe('Playground', () => {
+  for (const blockOutsideClick of [true, false]) {
+    test(`keeps external overlays interactive with blockOutsideClick=${blockOutsideClick}`, async ({
+      page,
+    }) => {
+      await gotoPage(page, 'playground');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await field('mode').selectOption('dialog');
+      await field('target').selectOption('esquerdo');
+      await field('backdrop').selectOption('custom');
+      await field('backdrop-viewport').selectOption('true');
+      await field('backdrop-closeOnOutsideClick').selectOption('true');
+      await field('backdrop-blockOutsideClick').selectOption(String(blockOutsideClick));
+      await page.locator('[data-action="open"]').click();
+      const backdrop = page.locator('.split-container-backdrop--visible');
+      await expect(backdrop).toBeVisible();
+
+      await page.evaluate(() => {
+        for (const [label, zIndex] of [
+          ['Opção do overlay', '99999'],
+          ['Página', '1'],
+        ]) {
+          const button = document.createElement('button');
+          button.textContent = label;
+          Object.assign(button.style, { position: 'fixed', top: '16px', left: '16px', zIndex });
+          button.addEventListener('click', () => button.setAttribute('aria-pressed', 'true'));
+          document.body.append(button);
+        }
+      });
+      const overlay = page.getByRole('button', { name: 'Opção do overlay' });
+      await overlay.click();
+      await expect(overlay).toHaveAttribute('aria-pressed', 'true');
+      await expect(backdrop).toBeVisible();
+
+      await overlay.evaluate((el) => el.remove());
+      await page.mouse.click(20, 20);
+      await expect(backdrop).toBeHidden();
+      const behind = page.getByRole('button', { name: 'Página', exact: true });
+      if (blockOutsideClick) await expect(behind).not.toHaveAttribute('aria-pressed');
+      else await expect(behind).toHaveAttribute('aria-pressed', 'true');
+    });
+  }
+
   test('locks the scrollable ancestor and applies the configured backdrop blur', async ({
     page,
   }) => {

@@ -64,6 +64,8 @@ export interface SplitResolvedMode<T extends SplitStyledElement = any, D = any> 
   readonly position: SplitContainerPosition;
   readonly backdrop: ResolvedBackdrop | null;
   readonly scrollLock: SplitScrollLock;
+  /** Whether Escape inside the panel dismisses the active content. */
+  readonly closeOnEscape?: boolean;
   readonly gestures?: SplitPanelGestures;
   readonly side: SplitBodySide;
   readonly size: string | null;
@@ -310,6 +312,7 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
       position: { ...settings.position, ...(layout === 'dialog' && height && { height }) },
       backdrop,
       scrollLock: settings.scrollLock ?? false,
+      closeOnEscape: settings.closeOnEscape ?? layout === 'dialog',
       gestures: settings.gestures || undefined,
       side,
       size,

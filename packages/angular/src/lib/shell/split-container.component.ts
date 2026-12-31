@@ -147,7 +147,8 @@ export class SplitContainerComponent implements OnInit {
       this.host.nativeElement.focus({ preventScroll: true });
       return;
     }
-    if (this.engine.resolvedMode(view.key)?.layout !== 'dialog') return;
+    const mode = this.engine.resolvedMode(view.key);
+    if (!(mode?.closeOnEscape ?? mode?.layout === 'dialog')) return;
     const tab = view.tabs.find((item) => item.active);
     if (!tab?.closable) return;
     event.preventDefault();

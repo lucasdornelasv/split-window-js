@@ -186,6 +186,7 @@ export function validateContainerOptions(
   }
   optionalBoolean(p('tabs.showWhenMultiple'), options.tabs?.showWhenMultiple);
   optionalBoolean(p('closeWhenEmpty'), options.closeWhenEmpty);
+  optionalBoolean(p('closeOnEscape'), options.closeOnEscape);
   optionalBoolean(p('canMovePanel'), options.canMovePanel);
   optionalBoolean(p('canMoveContent'), options.canMoveContent);
   if (options.panel !== undefined) {

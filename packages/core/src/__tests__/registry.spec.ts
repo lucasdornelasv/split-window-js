@@ -86,6 +86,13 @@ describe('SplitContainerRegistry', () => {
         allowedModes: [{ key: 'dim', mode: { extends: 'overlay', backdrop: { opacity: 2 } } }],
       }),
     ).toThrow(/allowedModes\.dim\.backdrop\.opacity/);
+    expect(() =>
+      r.registerContainer('a', host(), {
+        allowedModes: [
+          { key: 'drawer', mode: { extends: 'overlay', closeOnEscape: 'false' as never } },
+        ],
+      }),
+    ).toThrow(/allowedModes\.drawer\.closeOnEscape/);
     expect(() => r.registerContainer('a', host(), { scrollLock: true as never })).toThrow(
       /scrollLock/,
     );

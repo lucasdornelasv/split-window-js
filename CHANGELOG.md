@@ -2,6 +2,11 @@
 
 Os pacotes `@split-window/core`, `@split-window/css-animation`, `@split-window/keyframes-animation` e `@split-window/angular` saem juntos, com a mesma versão (semver em lockstep).
 
+## 0.11.0 — 2026-12-31
+
+- Cliques em overlays acima do backdrop chegam ao alvo sem dispensar o Painel. O fechamento pelo backdrop continua disponível com ou sem bloqueio de cliques na página.
+- A opção de Container `closeOnEscape` controla se Esc dispensa o conteúdo ativo quando o foco está dentro do Painel. O padrão continua habilitado no modo `dialog`.
+
 ## 0.10.1 — 2026-12-24
 
 - O preset `explode` usa Canvas a partir de 400 fragmentos para evitar o custo de animar centenas de cópias do painel.

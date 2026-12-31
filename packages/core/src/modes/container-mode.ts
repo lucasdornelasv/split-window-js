@@ -45,6 +45,7 @@ export interface SplitModeSettings<T = any> extends Pick<
   | 'expand'
   | 'backdrop'
   | 'scrollLock'
+  | 'closeOnEscape'
   | 'panel'
   | 'canMovePanel'
   | 'canMoveContent'
@@ -475,6 +476,7 @@ const SETTING_KEYS = [
   'expand',
   'backdrop',
   'scrollLock',
+  'closeOnEscape',
   'panel',
   'canMovePanel',
   'canMoveContent',

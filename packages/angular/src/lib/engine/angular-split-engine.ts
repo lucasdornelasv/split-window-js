@@ -931,28 +931,42 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   }
 
   private handleBackdropClick(event: MouseEvent): void {
-    const target = event.target;
+    const path = event.composedPath();
+    const target = path[0];
     if (!(target instanceof Node)) return;
 
     for (const [key, entry] of [...this.opened].reverse()) {
       const config = entry.display.resolved.backdrop;
       const backdrop = entry.backdrop;
-      if (entry.shell.contains(target)) return;
+      if (path.includes(entry.shell)) return;
       if (!config || !backdrop || !(config.blockOutsideClick || config.closeOnOutsideClick))
         continue;
       if (backdrop !== target) {
-        if (!event.detail) continue;
-        const { left, right, top, bottom } = backdrop.getBoundingClientRect();
-        if (
-          event.clientX < left ||
-          event.clientX >= right ||
-          event.clientY < top ||
-          event.clientY >= bottom
-        )
+        if (config.blockOutsideClick || !event.detail || !this.hitsBackdrop(backdrop, event))
           continue;
       }
       this.handleOutsideClick(key, entry, event);
       return;
+    }
+  }
+
+  private hitsBackdrop(backdrop: HTMLElement, event: MouseEvent): boolean {
+    // Hit-test the click with the pass-through backdrop temporarily enabled.
+    // The event already has a target, so the original click can still reach it.
+    const blocking = 'split-container-backdrop--blocking';
+    this.renderer.addClass(backdrop, blocking);
+    try {
+      const { clientX, clientY } = event;
+      let hit = this.document.elementFromPoint(clientX, clientY);
+      while (hit?.shadowRoot) {
+        const root = hit.shadowRoot;
+        const inner = root.elementFromPoint(clientX, clientY);
+        if (!inner || !root.contains(inner)) break;
+        hit = inner;
+      }
+      return hit === backdrop;
+    } finally {
+      this.renderer.removeClass(backdrop, blocking);
     }
   }
 

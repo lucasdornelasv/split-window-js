@@ -307,6 +307,8 @@ export interface SplitContainerOptions<THost = unknown> {
   backdrop?: SplitBackdropInput;
   /** Area whose scrolling is locked while a panel is open. Defaults to false. */
   scrollLock?: SplitScrollLock;
+  /** Dismisses the active content on Escape inside the panel. Defaults to true in dialogs. */
+  closeOnEscape?: boolean;
   /** Size of the floating drop panel shown while the container is closed. */
   closedDropZone?: { width?: number; height?: number };
   /** Anchor of the floating drop panel when the host was never measured. */

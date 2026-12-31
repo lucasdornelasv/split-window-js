@@ -526,6 +526,65 @@ describe('modes and animations', () => {
       }
     });
 
+    it.each([
+      { mode: 'overlay', closeOnEscape: true, open: false },
+      { mode: 'overlay', closeOnEscape: undefined, open: true },
+      { mode: 'dialog', closeOnEscape: false, open: true },
+      { mode: 'dialog', closeOnEscape: undefined, open: false },
+    ] as const)('handles Escape in $mode with closeOnEscape=$closeOnEscape', async (options) => {
+      const { mode, closeOnEscape, open } = options;
+      const containerOptions = { mode, closeOnEscape };
+      registry.registerContainer('panel', hostEl(), containerOptions);
+      const ref = manager.open(Tab, { containerKey: 'panel' });
+      const event = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      shell(mode === 'dialog' ? ref.panelKey! : 'panel').dispatchEvent(event);
+      await settle();
+      expect(ref.isOpen).toBe(open);
+      expect(event.defaultPrevented).toBe(!open);
+    });
+
+    it('lets a click on an external overlay reach its target above a blocking backdrop', async () => {
+      registry.useBodyContainers({ right: { backdrop: { closeOnOutsideClick: true } } });
+      const ref = manager.open(Tab, { containerKey: 'body-right' });
+      const backdrop = document.querySelector<HTMLElement>('.split-body-backdrop')!;
+      vi.spyOn(backdrop, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
+      const option = hostEl();
+      const select = vi.fn();
+      option.addEventListener('click', select);
+      const click = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+        clientX: 50,
+        clientY: 50,
+      });
+      option.dispatchEvent(click);
+      await settle();
+      expect(select).toHaveBeenCalledOnce();
+      expect(click.defaultPrevented).toBe(false);
+      expect(ref.isOpen).toBe(true);
+    });
+
+    it('dismisses when a local backdrop in a shadow root receives a click', async () => {
+      const root = hostEl().attachShadow({ mode: 'open' });
+      const anchor = document.createElement('div');
+      const host = document.createElement('div');
+      root.append(anchor);
+      anchor.append(host);
+      registry.registerContainer('panel', host, {
+        backdrop: { viewport: false, closeOnOutsideClick: true },
+      });
+      const ref = manager.open(Tab, { containerKey: 'panel' });
+      const backdrop = root.querySelector<HTMLElement>('.split-container-backdrop')!;
+      backdrop.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
+      await settle();
+      expect(ref.isOpen).toBe(false);
+    });
+
     it('emits blocked clicks and honors tab guards for backdrop dismissal', async () => {
       const parent = hostEl();
       const host = document.createElement('div');

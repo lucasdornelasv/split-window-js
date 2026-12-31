@@ -158,6 +158,10 @@ No [playground](playground.md), selecione `dialog` ou `dialogo-demo` para experi
 | `blockOutsideClick`   | Impede que o clique chegue ao conteúdo atrás do backdrop. Padrão `true`, mesmo com `visible: false`.                                                                               |
 | `closeOnOutsideClick` | Solicita o fechamento do container respeitando `closable` e `canClose`. Padrão `false`. Com `blockOutsideClick: false`, o clique também chega ao conteúdo atrás.                   |
 
+Cliques em elementos sobrepostos ao backdrop, como menus e modais externos, chegam normalmente a esses elementos.
+
+Com o foco dentro do painel, `closeOnEscape: true` permite dispensar o conteúdo ativo com Esc. O padrão é `true` no layout `dialog` e `false` nos demais. O fechamento respeita `closable` e `canClose`.
+
 `manager.backdropClick` emite a chave e o evento original quando um clique é interceptado. Se o painel continuar aberto e `animation.attention` estiver configurada, o motor pode animar o painel. O backdrop visível usa fade com a duração e o delay da entrada ou da saída. Com as animações desativadas, a visibilidade muda imediatamente.
 
 Ao definir `color` ou `opacity`, os valores CSS usados para o outro campo são `--split-backdrop-color` (preto por padrão) e `--split-backdrop-color-opacity` (`0.32` por padrão). Se os dois campos estiverem ausentes, o fundo usa `--split-backdrop-bg`. Para backdrops globais, defina as variáveis da cor em `:root` ou em uma classe aplicada ao próprio backdrop.
