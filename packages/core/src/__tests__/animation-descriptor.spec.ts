@@ -179,6 +179,203 @@ describe('shared animation descriptors', () => {
     expect(resolveAnimationPlan(ctx, presets.none.hide!).tracks).toEqual([]);
   });
 
+  it.each(['shake', 'slideFade', 'scaleFade'] as const)(
+    '%s registers an effect for each phase by default',
+    (name) => {
+      const preset = withPresets()[name];
+      for (const phase of ['show', 'hide', 'attention'] as const) {
+        const descriptor = preset[phase]!;
+        expect(descriptor).toMatchObject({ name, phase });
+        const plan = resolveAnimationPlan(context(phase), descriptor);
+        expect(plan.tracks[0].frames.length).toBeGreaterThan(1);
+        if (phase === 'attention')
+          expect(plan.tracks.map(({ element }) => element)).toEqual(['panel']);
+      }
+    },
+  );
+
+  it('configures shake intensity, starting direction, repetitions, and fade independently', () => {
+    const { shake } = withPresets({
+      shake: {
+        show: false,
+        attention: {
+          level: 14,
+          direction: 'top',
+          count: 2,
+          damping: 0,
+          fromOpacity: 0.8,
+          toOpacity: 1,
+          duration: 450,
+        },
+      },
+    });
+    expect(shake.show).toBeUndefined();
+    const plan = resolveAnimationPlan(context('attention'), shake.attention!);
+    expect(plan.timing.duration).toBe(450);
+    expect(plan.tracks[0].frames.map(({ transform }) => transform)).toEqual([
+      'none',
+      'translateY(-14px)',
+      'translateY(14px)',
+      'translateY(-14px)',
+      'translateY(14px)',
+      'none',
+    ]);
+    expect(plan.tracks[0].frames.at(0)?.opacity).toBe(0.8);
+    expect(plan.tracks[0].frames.at(-1)?.opacity).toBe(1);
+    for (const attention of [
+      { level: -1 },
+      { direction: 'diagonal' as never },
+      { count: 0 },
+      { damping: 2 },
+    ]) {
+      expect(() => withPresets({ shake: { attention } })).toThrow(/shake/);
+    }
+  });
+
+  it('combines translation and opacity within one configurable slideFade track', () => {
+    const { slideFade } = withPresets({
+      slideFade: {
+        hide: false,
+        show: {
+          animateLayout: false,
+          distance: '2rem',
+          origin: 'left',
+          fromOpacity: 0.4,
+          toOpacity: 0.9,
+        },
+        attention: { origin: 'top', distance: 10, toOpacity: 0.7, returnOpacity: 0.9 },
+      },
+    });
+    expect(slideFade.hide).toBeUndefined();
+    const enter = resolveAnimationPlan(context(), slideFade.show!);
+    expect(enter.tracks[0].frames).toEqual([
+      { transform: 'translateX(-2rem)', opacity: 0.4 },
+      { transform: 'none', opacity: 0.9 },
+    ]);
+    const attention = resolveAnimationPlan(context('attention'), slideFade.attention!);
+    expect(attention.tracks[0].frames).toEqual([
+      { transform: 'none', opacity: 1 },
+      { transform: 'translateY(-10px)', opacity: 0.7 },
+      { transform: 'none', opacity: 0.9 },
+    ]);
+    expect(() => withPresets({ slideFade: { hide: { toOpacity: 2 } } })).toThrow(
+      /slideFade.opacity/,
+    );
+  });
+
+  it('configures gesture continuation without dropping the slideFade opacity track', () => {
+    const gesture = { from: { x: 24, y: 0 }, to: { x: 300, y: 0 } };
+    const ctx = { ...context('hide'), gesture };
+    const frames = (continueGesture: boolean) =>
+      resolveAnimationPlan(
+        ctx,
+        withPresets({ slideFade: { hide: { continueGesture, toOpacity: 0.3 } } }).slideFade.hide!,
+      ).tracks[0].frames;
+
+    expect(frames(true)).toEqual([
+      { transform: 'translate(24px, 0px)', opacity: 1 },
+      { transform: 'translate(300px, 0px)', opacity: 0.3 },
+    ]);
+    expect(frames(false)).toEqual([
+      { transform: 'none', opacity: 1 },
+      { transform: 'translateX(16px)', opacity: 0.3 },
+    ]);
+    expect(() =>
+      withPresets({ slideFade: { hide: { continueGesture: 'false' as never } } }),
+    ).toThrow(/slideFade.continueGesture/);
+  });
+
+  it('combines configurable scale, origin and opacity including attention recovery', () => {
+    const { scaleFade } = withPresets({
+      scaleFade: {
+        attention: { fromScale: 0.95, toScale: 1.1, returnScale: 1, origin: 'top', toOpacity: 0.8 },
+      },
+    });
+    const plan = resolveAnimationPlan(context('attention'), scaleFade.attention!);
+    expect(plan.tracks[0].frames).toEqual([
+      { transform: 'scale(0.95)', transformOrigin: 'center top', opacity: 1 },
+      { transform: 'scale(1.1)', transformOrigin: 'center top', opacity: 0.8 },
+      { transform: 'none', transformOrigin: 'center top', opacity: 1 },
+    ]);
+    expect(() => withPresets({ scaleFade: { hide: { toScale: 0 } } })).toThrow(/scale.factor/);
+  });
+
+  it.each([
+    ['tilt', 'transform'],
+    ['flip', 'transform'],
+    ['iris', 'clipPath'],
+    ['blurFade', 'filter'],
+    ['lift', 'boxShadow'],
+    ['stretch', 'transform'],
+    ['outlinePulse', 'outlineWidth'],
+    ['highlightSweep', 'backgroundPosition'],
+  ] as const)('%s supports all three phases', (name, property) => {
+    const preset = withPresets()[name];
+    for (const phase of ['show', 'hide', 'attention'] as const) {
+      const descriptor = preset[phase]!;
+      expect(descriptor).toMatchObject({ name, phase });
+      const tracks = resolveAnimationPlan(context(phase), descriptor).tracks;
+      expect(tracks[0].frames.every((frame) => frame[property] !== undefined)).toBe(true);
+      expect(new Set(tracks[0].frames.map((frame) => frame[property])).size).toBeGreaterThan(1);
+      if (phase === 'attention') expect(tracks.map(({ element }) => element)).toEqual(['panel']);
+    }
+  });
+
+  it('configures tilt and flip rotation, origin, perspective and attention oscillations', () => {
+    const presets = withPresets({
+      tilt: { attention: { axis: 'x', toAngle: 12, count: 2, origin: 'top' } },
+      flip: { show: { axis: 'y', fromAngle: -35, toAngle: 0, perspective: 650 } },
+    });
+    const tilt = resolveAnimationPlan(context('attention'), presets.tilt.attention!);
+    expect(tilt.tracks[0].frames.map(({ transform }) => transform)).toEqual([
+      'rotateX(0deg)',
+      'rotateX(12deg)',
+      'rotateX(0deg)',
+      'rotateX(-12deg)',
+      'rotateX(0deg)',
+    ]);
+    expect(tilt.tracks[0].frames[1].transformOrigin).toBe('center top');
+    const flip = resolveAnimationPlan(context(), presets.flip.show!);
+    expect(flip.tracks[0].frames[0].transform).toBe('perspective(650px) rotateY(-35deg)');
+    expect(() => withPresets({ flip: { show: { perspective: 0 } } })).toThrow(/flip.perspective/);
+    expect(() => withPresets({ tilt: { attention: { count: 101 } } })).toThrow(/tilt.count/);
+    expect(() =>
+      withPresets({ tilt: { attention: { fromAngle: 1e308, toAngle: -1e308, count: 2 } } }),
+    ).toThrow(/tilt.angle/);
+  });
+
+  it('configures mask, blur, stretch, elevation, outline and sweep parameters', () => {
+    const presets = withPresets({
+      iris: { show: { fromRadius: 10, toRadius: '120%', centerX: '15%', centerY: '25%' } },
+      blurFade: { hide: { toBlur: 10, toOpacity: 0.25 } },
+      stretch: { attention: { axis: 'y', toScale: 1.2, returnScale: 1, origin: 'bottom' } },
+      lift: { show: { toElevation: 16, blur: 24, color: 'red' } },
+      outlinePulse: { attention: { width: 4, offset: 3, color: 'blue' } },
+      highlightSweep: { hide: { direction: 'top', width: 35, color: 'yellow' } },
+    });
+    expect(resolveAnimationPlan(context(), presets.iris.show!).tracks[0].frames).toEqual([
+      { clipPath: 'circle(10px at 15% 25%)' },
+      { clipPath: 'circle(120% at 15% 25%)' },
+    ]);
+    expect(
+      resolveAnimationPlan(context('hide'), presets.blurFade.hide!).tracks[0].frames.at(-1),
+    ).toMatchObject({ filter: 'blur(10px)', opacity: 0.25 });
+    expect(
+      resolveAnimationPlan(context('attention'), presets.stretch.attention!).tracks[0].frames[1],
+    ).toMatchObject({ transform: 'scaleY(1.2)', transformOrigin: 'center bottom' });
+    expect(
+      resolveAnimationPlan(context(), presets.lift.show!).tracks[0].frames.at(-1)?.boxShadow,
+    ).toBe('0px 16px 24px red');
+    expect(
+      resolveAnimationPlan(context('attention'), presets.outlinePulse.attention!).tracks[0]
+        .frames[1],
+    ).toMatchObject({ outlineWidth: '4px', outlineOffset: '3px', outlineColor: 'blue' });
+    const sweep = resolveAnimationPlan(context('hide'), presets.highlightSweep.hide!).tracks[0]
+      .frames;
+    expect(sweep.map((frame) => frame.backgroundPosition)).toEqual(['50% 100%', '50% 0%']);
+    expect(sweep[0].backgroundImage).toContain('yellow');
+  });
+
   it('builds fresh preset definitions with independent settings for each phase', () => {
     const defaults = withPresets();
     const configured = withPresets({

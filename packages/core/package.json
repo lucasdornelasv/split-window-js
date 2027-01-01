@@ -1,6 +1,6 @@
 {
   "name": "@split-window/core",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "Framework-agnostic state and rules for tabbed split containers.",
   "license": "MIT",
   "type": "module",
@@ -48,6 +48,50 @@
     "./animations/presets": {
       "types": "./dist/animations/presets.d.ts",
       "default": "./dist/animations/presets.js"
+    },
+    "./animations/shake": {
+      "types": "./dist/animations/shake.d.ts",
+      "default": "./dist/animations/shake.js"
+    },
+    "./animations/slide-fade": {
+      "types": "./dist/animations/slide-fade.d.ts",
+      "default": "./dist/animations/slide-fade.js"
+    },
+    "./animations/scale-fade": {
+      "types": "./dist/animations/scale-fade.d.ts",
+      "default": "./dist/animations/scale-fade.js"
+    },
+    "./animations/tilt": {
+      "types": "./dist/animations/tilt.d.ts",
+      "default": "./dist/animations/tilt.js"
+    },
+    "./animations/flip": {
+      "types": "./dist/animations/flip.d.ts",
+      "default": "./dist/animations/flip.js"
+    },
+    "./animations/iris": {
+      "types": "./dist/animations/iris.d.ts",
+      "default": "./dist/animations/iris.js"
+    },
+    "./animations/blur-fade": {
+      "types": "./dist/animations/blur-fade.d.ts",
+      "default": "./dist/animations/blur-fade.js"
+    },
+    "./animations/lift": {
+      "types": "./dist/animations/lift.d.ts",
+      "default": "./dist/animations/lift.js"
+    },
+    "./animations/stretch": {
+      "types": "./dist/animations/stretch.d.ts",
+      "default": "./dist/animations/stretch.js"
+    },
+    "./animations/outline-pulse": {
+      "types": "./dist/animations/outline-pulse.d.ts",
+      "default": "./dist/animations/outline-pulse.js"
+    },
+    "./animations/highlight-sweep": {
+      "types": "./dist/animations/highlight-sweep.d.ts",
+      "default": "./dist/animations/highlight-sweep.js"
     }
   },
   "files": [

@@ -24,6 +24,18 @@ import * as collapse from '@split-window/core/animations/collapse';
 import * as scale from '@split-window/core/animations/scale';
 import * as fade from '@split-window/core/animations/fade';
 import * as slide from '@split-window/core/animations/slide';
+import * as shake from '@split-window/core/animations/shake';
+import * as slideFade from '@split-window/core/animations/slide-fade';
+import * as scaleFade from '@split-window/core/animations/scale-fade';
+import * as tilt from '@split-window/core/animations/tilt';
+import * as flip from '@split-window/core/animations/flip';
+import * as iris from '@split-window/core/animations/iris';
+import * as blurFade from '@split-window/core/animations/blur-fade';
+import * as lift from '@split-window/core/animations/lift';
+import * as stretch from '@split-window/core/animations/stretch';
+import * as outlinePulse from '@split-window/core/animations/outline-pulse';
+import * as highlightSweep from '@split-window/core/animations/highlight-sweep';
+import { extraAnimationOptions } from './playground-animation-fields';
 import { DEMO_DIALOG_MODE_CODE } from '../shared/dialog-mode';
 import { slideComGiroOnAttentionAnim } from '../shared/attention-slide';
 import { popPhaseAnim } from '../shared/pop-preset';
@@ -62,9 +74,29 @@ export const PRESETS = [
   'collapse',
   'explode',
   'pulse',
+  'shake',
+  'slideFade',
+  'scaleFade',
+  'tilt',
+  'flip',
+  'iris',
+  'blurFade',
+  'lift',
+  'stretch',
+  'outlinePulse',
+  'highlightSweep',
   'none',
   'pop',
   'slide-com-giro',
+] as const;
+export const SHAKE_DIRECTIONS = [
+  '',
+  'horizontal',
+  'vertical',
+  'left',
+  'right',
+  'top',
+  'bottom',
 ] as const;
 export const SIDES: SplitBodySide[] = ['left', 'right', 'top', 'bottom'];
 export const PHASES = ['show', 'hide', 'attention'] as const;
@@ -104,6 +136,19 @@ export interface PhaseConfig {
   rotation: number | null;
   count: number | null;
   scale: number | null;
+  level: number | null;
+  direction: (typeof SHAKE_DIRECTIONS)[number];
+  damping: number | null;
+  fromOpacity: number | null;
+  toOpacity: number | null;
+  returnOpacity: number | null;
+  fromScale: number | null;
+  toScale: number | null;
+  returnScale: number | null;
+  animateLayout: boolean | null;
+  continueGesture: boolean | null;
+  respectReducedMotion: boolean | null;
+  effect: Readonly<Record<string, string | number | null>>;
 }
 
 /** Editable options of one container. Empty strings and `null` mean "library default". */
@@ -210,7 +255,19 @@ export function phaseUsesOrigin(
   phase: Phase,
 ): boolean {
   const preset = phasePreset(key, container, phase);
-  return ['slide', 'scale', 'collapse', 'pulse', 'pop', 'slide-com-giro'].includes(preset);
+  return [
+    'slide',
+    'slideFade',
+    'scale',
+    'scaleFade',
+    'collapse',
+    'pulse',
+    'pop',
+    'slide-com-giro',
+    'tilt',
+    'flip',
+    'stretch',
+  ].includes(preset);
 }
 
 export function emptyPhase(): PhaseConfig {
@@ -228,6 +285,19 @@ export function emptyPhase(): PhaseConfig {
     rotation: null,
     count: null,
     scale: null,
+    level: null,
+    direction: '',
+    damping: null,
+    fromOpacity: null,
+    toOpacity: null,
+    returnOpacity: null,
+    fromScale: null,
+    toScale: null,
+    returnScale: null,
+    animateLayout: null,
+    continueGesture: null,
+    respectReducedMotion: null,
+    effect: {},
   };
 }
 
@@ -347,7 +417,7 @@ function phaseOptions(
   if (easing !== undefined) o['easing'] = easing;
   if (p.origin && phaseUsesOrigin(key, container, phase)) o['origin'] = p.origin;
   if (
-    (preset === 'pulse' || (phase === 'attention' && preset === 'explode')) &&
+    (preset === 'pulse' || preset === 'shake' || (phase === 'attention' && preset === 'explode')) &&
     p.count !== null &&
     Number.isInteger(p.count) &&
     p.count >= 1 &&
@@ -363,10 +433,44 @@ function phaseOptions(
     if (p.rotation !== null && p.rotation >= 0) o['rotation'] = p.rotation;
   }
   const distance = p.distance.trim();
-  if ((preset === 'slide' || preset === 'slide-com-giro') && distance)
+  if (['slide', 'slideFade', 'slide-com-giro'].includes(preset) && distance)
     o['distance'] = /^\d+(\.\d+)?$/.test(distance) ? Number(distance) : distance;
   if (preset === 'scale' && p.scale !== null) o[phase === 'show' ? 'from' : 'to'] = p.scale;
-  return o;
+  if (preset === 'shake') {
+    if (p.level !== null && p.level >= 0) o['level'] = p.level;
+    if (p.direction) o['direction'] = p.direction;
+    if (p.damping !== null && p.damping >= 0 && p.damping <= 1) o['damping'] = p.damping;
+  }
+  if (preset === 'slideFade') {
+    if (phase !== 'attention' && p.animateLayout !== null) o['animateLayout'] = p.animateLayout;
+    if (phase === 'hide' && p.continueGesture !== null) o['continueGesture'] = p.continueGesture;
+  }
+  if (preset === 'scaleFade') {
+    for (const field of ['fromScale', 'toScale', 'returnScale'] as const) {
+      const value = p[field];
+      if (value !== null && value > 0 && (field !== 'returnScale' || phase === 'attention'))
+        o[field] = value;
+    }
+  }
+  if (
+    preset === 'shake' ||
+    preset === 'slideFade' ||
+    preset === 'scaleFade' ||
+    preset === 'blurFade'
+  ) {
+    for (const field of ['fromOpacity', 'toOpacity', 'returnOpacity'] as const) {
+      const value = p[field];
+      if (
+        value !== null &&
+        value >= 0 &&
+        value <= 1 &&
+        (field !== 'returnOpacity' || (phase === 'attention' && preset !== 'shake'))
+      )
+        o[field] = value;
+    }
+  }
+  if (p.respectReducedMotion !== null) o['respectReducedMotion'] = p.respectReducedMotion;
+  return { ...o, ...extraAnimationOptions(preset, phase, p.effect) };
 }
 
 const phaseFactories = {
@@ -377,6 +481,17 @@ const phaseFactories = {
     collapse: collapse.collapseOnShowAnim,
     explode: explode.explodeOnShowAnim,
     pulse: pulse.pulseOnShowAnim,
+    shake: shake.shakeOnShowAnim,
+    slideFade: slideFade.slideFadeOnShowAnim,
+    scaleFade: scaleFade.scaleFadeOnShowAnim,
+    tilt: tilt.tiltOnShowAnim,
+    flip: flip.flipOnShowAnim,
+    iris: iris.irisOnShowAnim,
+    blurFade: blurFade.blurFadeOnShowAnim,
+    lift: lift.liftOnShowAnim,
+    stretch: stretch.stretchOnShowAnim,
+    outlinePulse: outlinePulse.outlinePulseOnShowAnim,
+    highlightSweep: highlightSweep.highlightSweepOnShowAnim,
     none: none.noneOnShowAnim,
   },
   hide: {
@@ -386,6 +501,17 @@ const phaseFactories = {
     collapse: collapse.collapseOnHideAnim,
     explode: explode.explodeOnHideAnim,
     pulse: pulse.pulseOnHideAnim,
+    shake: shake.shakeOnHideAnim,
+    slideFade: slideFade.slideFadeOnHideAnim,
+    scaleFade: scaleFade.scaleFadeOnHideAnim,
+    tilt: tilt.tiltOnHideAnim,
+    flip: flip.flipOnHideAnim,
+    iris: iris.irisOnHideAnim,
+    blurFade: blurFade.blurFadeOnHideAnim,
+    lift: lift.liftOnHideAnim,
+    stretch: stretch.stretchOnHideAnim,
+    outlinePulse: outlinePulse.outlinePulseOnHideAnim,
+    highlightSweep: highlightSweep.highlightSweepOnHideAnim,
     none: none.noneOnHideAnim,
   },
   attention: {
@@ -395,6 +521,17 @@ const phaseFactories = {
     collapse: collapse.collapseOnAttentionAnim,
     explode: explode.explodeOnAttentionAnim,
     pulse: pulse.pulseOnAttentionAnim,
+    shake: shake.shakeOnAttentionAnim,
+    slideFade: slideFade.slideFadeOnAttentionAnim,
+    scaleFade: scaleFade.scaleFadeOnAttentionAnim,
+    tilt: tilt.tiltOnAttentionAnim,
+    flip: flip.flipOnAttentionAnim,
+    iris: iris.irisOnAttentionAnim,
+    blurFade: blurFade.blurFadeOnAttentionAnim,
+    lift: lift.liftOnAttentionAnim,
+    stretch: stretch.stretchOnAttentionAnim,
+    outlinePulse: outlinePulse.outlinePulseOnAttentionAnim,
+    highlightSweep: highlightSweep.highlightSweepOnAttentionAnim,
     none: none.noneOnAttentionAnim,
   },
 };
@@ -665,7 +802,9 @@ export function playgroundCode(s: PlaygroundState): string {
     "import { CssSplitAnimationEngine } from '@split-window/css-animation';",
     "import { KeyframesSplitAnimationEngine } from '@split-window/keyframes-animation';",
   ];
-  for (const preset of ['slide', 'fade', 'scale', 'collapse', 'pulse', 'explode', 'none']) {
+  for (const preset of PRESETS.filter(
+    (preset) => preset && preset !== 'pop' && preset !== 'slide-com-giro',
+  )) {
     const factories = [
       ...new Set(
         Array.from(
@@ -674,10 +813,12 @@ export function playgroundCode(s: PlaygroundState): string {
         ),
       ),
     ];
-    if (factories.length)
+    if (factories.length) {
+      const path = preset.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
       imports.push(
-        `import { ${factories.join(', ')} } from '@split-window/core/animations/${preset}';`,
+        `import { ${factories.join(', ')} } from '@split-window/core/animations/${path}';`,
       );
+    }
   }
   if (code.includes('popPhaseAnim(')) imports.push("import { popPhaseAnim } from './pop-preset';");
   if (code.includes('slideComGiroOnAttentionAnim('))

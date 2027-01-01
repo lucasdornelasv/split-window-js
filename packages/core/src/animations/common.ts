@@ -3,6 +3,7 @@ import {
   validateAnimationTiming,
   type AnimationDescriptor,
   type AnimationKeyframe,
+  type AnimationPhasesDescriptor,
   type AnimationTimingOptions,
   type AnimationTrack,
 } from '../animation/animation-descriptor.js';
@@ -48,4 +49,52 @@ export function assertDistance(option: string, value: number | string): void {
     !(typeof value === 'string' && value.trim())
   )
     throw new SplitInvalidOptionError(option, value, 'número >= 0 (px) ou comprimento CSS');
+}
+
+/** Opacity at the endpoints of a phase. Defaults depend on the phase. */
+export interface PhaseOpacityOptions {
+  fromOpacity?: number;
+  toOpacity?: number;
+}
+
+/** Opacity at the start, peak and end of an attention effect. */
+export interface AttentionOpacityOptions extends PhaseOpacityOptions {
+  returnOpacity?: number;
+}
+
+export function withOpacity<P extends SplitAnimationPhase>(
+  name: string,
+  motion: AnimationDescriptor<P>,
+  {
+    fromOpacity = motion.phase === 'show' ? 0 : 1,
+    toOpacity = motion.phase === 'hide' ? 0 : motion.phase === 'attention' ? 0.8 : 1,
+    returnOpacity,
+  }: AttentionOpacityOptions,
+): AnimationDescriptor<P> {
+  const opacity = values(motion.phase, fromOpacity, toOpacity, returnOpacity);
+  for (const value of opacity) assertRange(name + '.opacity', value);
+  return {
+    ...motion,
+    name,
+    describe: (context) =>
+      motion.describe(context).map((track) => ({
+        ...track,
+        frames: track.frames.map((frame, index) => ({ ...frame, opacity: opacity[index] })),
+      })),
+  };
+}
+
+export function allPhases<S, H, A>(
+  { show, hide, attention }: { show?: S | false; hide?: H | false; attention?: A | boolean },
+  showFactory: (options?: S) => AnimationDescriptor<'show'>,
+  hideFactory: (options?: H) => AnimationDescriptor<'hide'>,
+  attentionFactory: (options?: A) => AnimationDescriptor<'attention'>,
+): AnimationPhasesDescriptor {
+  return {
+    ...(show !== false && { show: showFactory(show) }),
+    ...(hide !== false && { hide: hideFactory(hide) }),
+    ...(attention !== false && {
+      attention: attentionFactory(attention === true ? undefined : attention),
+    }),
+  };
 }

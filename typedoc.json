@@ -9,6 +9,17 @@
     "packages/core/src/animations/collapse.ts",
     "packages/core/src/animations/pulse.ts",
     "packages/core/src/animations/none.ts",
+    "packages/core/src/animations/shake.ts",
+    "packages/core/src/animations/slide-fade.ts",
+    "packages/core/src/animations/scale-fade.ts",
+    "packages/core/src/animations/tilt.ts",
+    "packages/core/src/animations/flip.ts",
+    "packages/core/src/animations/iris.ts",
+    "packages/core/src/animations/blur-fade.ts",
+    "packages/core/src/animations/lift.ts",
+    "packages/core/src/animations/stretch.ts",
+    "packages/core/src/animations/outline-pulse.ts",
+    "packages/core/src/animations/highlight-sweep.ts",
     "packages/core/src/animations/presets.ts",
     "packages/core/src/testing/index.ts",
     "packages/css-animation/src/index.ts",
@@ -20,5 +31,9 @@
   "excludeInternal": true,
   "excludePrivate": true,
   "excludeExternals": true,
-  "intentionallyNotExported": ["SplitRefHost", "AnyContainerOptions", "SplitRejectResolution"]
+  "intentionallyNotExported": [
+    "SplitRefHost",
+    "AnyContainerOptions",
+    "SplitRejectResolution"
+  ]
 }

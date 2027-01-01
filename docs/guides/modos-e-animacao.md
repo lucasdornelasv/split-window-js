@@ -205,7 +205,56 @@ registry.registerContainer('right', host, {
 });
 ```
 
-O registro de animações começa vazio. `withPresets()` carrega os seis presets e devolve um mapa pronto para `animations`. Cada chave do mapa pode receber sua própria configuração em `withPresets({ ... })`. Importe apenas o subcaminho do preset se precisar de um subconjunto, por exemplo `@split-window/core/animations/slide`.
+O registro de animações começa vazio. `withPresets()` carrega o catálogo de presets e devolve um mapa pronto para `animations`. Cada chave do mapa pode receber sua própria configuração em `withPresets({ ... })`. Importe apenas o subcaminho do preset se precisar de um subconjunto, por exemplo `@split-window/core/animations/slide`.
+
+### Outras animações de painel
+
+Cada preset também oferece as três fases configuráveis. Use o nome da tabela em `withPresets()` ou importe a função de conjunto ou de fase no subcaminho indicado. As opções de tempo, easing e movimento reduzido são as mesmas dos outros presets.
+
+| Preset           | Subcaminho em `@split-window/core/animations/` | Controles                                                                                                                          |
+| ---------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `tilt`           | `tilt`                                         | Eixo X, Y ou Z, origem, ângulos de início, pico e retorno, e quantidade de balanços na atenção.                                    |
+| `flip`           | `flip`                                         | Eixo X ou Y, perspectiva em pixels, origem, ângulos e balanços na atenção.                                                         |
+| `iris`           | `iris`                                         | Centro da máscara e raios inicial, final e de retorno. Use números em pixels ou comprimentos CSS para os raios.                    |
+| `blurFade`       | `blur-fade`                                    | Desfoque em pixels e opacidade no início, no fim e no retorno da atenção.                                                          |
+| `lift`           | `lift`                                         | Elevação em pixels, desfoque e cor da sombra.                                                                                      |
+| `stretch`        | `stretch`                                      | Eixo X ou Y, origem e fatores de escala inicial, final e de retorno.                                                               |
+| `outlinePulse`   | `outline-pulse`                                | Cor, espessura e afastamento do contorno. O conteúdo fica no lugar.                                                                |
+| `highlightSweep` | `highlight-sweep`                              | Cor, largura da faixa, direção e posições inicial e final. A faixa usa o fundo do painel durante a animação, por trás do conteúdo. |
+
+As opções de retorno são usadas na atenção. Ao finalizar uma fase, o motor remove os estilos temporários. Se o painel tiver um `background-image` próprio, o `highlightSweep` o substitui apenas enquanto a faixa passa.
+
+### Shake, Slide Fade e Scale Fade
+
+Os três presets incluem `show`, `hide` e `attention` por padrão. Configure cada fase separadamente ou passe `false` para desativá-la. Todos aceitam `duration`, `delay`, `easing`, `respectReducedMotion`, `fromOpacity` e `toOpacity`. A preferência por movimento reduzido é respeitada por padrão.
+
+| Preset      | Opções específicas                                                                                                                                                                                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shake`     | `level` é o primeiro deslocamento em pixels (padrão 8). `direction` pode ser `horizontal`, `vertical`, `left`, `right`, `top` ou `bottom`. Os lados também definem o sentido inicial. `count` controla o número de oscilações e `damping` determina a redução da amplitude, de 0 a 1.                                  |
+| `slideFade` | `origin` e `distance` controlam a direção e o deslocamento. A entrada e a saída usam 16 px por padrão e a atenção usa 8 px. `animateLayout` controla a animação do espaço ocupado. Na saída, `continueGesture` controla se o efeito usa as coordenadas do gesto. Na atenção, `returnOpacity` ajusta a opacidade final. |
+| `scaleFade` | `origin`, `fromScale` e `toScale` controlam a escala e sua origem. Na atenção, `returnScale` e `returnOpacity` ajustam os valores ao fim do efeito.                                                                                                                                                                    |
+
+```ts
+import { spring } from '@split-window/core';
+import { slideFadeOnShowAnim } from '@split-window/core/animations/slide-fade';
+import { scaleFadeOnHideAnim } from '@split-window/core/animations/scale-fade';
+import { shakeOnAttentionAnim } from '@split-window/core/animations/shake';
+
+const options = {
+  animation: {
+    show: slideFadeOnShowAnim({
+      origin: 'bottom',
+      distance: '1rem',
+      duration: 280,
+      easing: spring({ stiffness: 200, damping: 22 }),
+    }),
+    hide: scaleFadeOnHideAnim({ toScale: 0.96, duration: 160 }),
+    attention: shakeOnAttentionAnim({ level: 12, direction: 'left', count: 3, duration: 380 }),
+  },
+};
+```
+
+Use `shakeAnim()`, `slideFadeAnim()` ou `scaleFadeAnim()` para configurar as três fases de um preset de uma vez. O Playground permite experimentar cada fase nos motores CSS e Keyframes.
 
 `animationEngine` aceita o nome registrado, uma instância, uma classe ou uma função. Sem essa opção o primeiro motor registrado é utilizado. `animationEngine: 'none'` e a ausência de motores registrados usam o motor síncrono. As factories dos motores e as classes escolhidas diretamente recebem o contexto de injeção do Angular. É possível registrar novos motores e animações com `SplitAnimationEngineRegistry.register()` e `SplitAnimationDescriptorRegistry.register()`. O próximo uso já consulta o registro atualizado.
 

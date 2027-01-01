@@ -23,6 +23,7 @@ import { demoErrorText } from '../shared/demo-error';
 import { AppearanceEditorComponent } from '../shared/appearance-editor.component';
 import { DemoExampleComponent } from '../shared/demo-example.component';
 import { NoteTabComponent } from '../shared/tabs';
+import { animationFields, invalidAnimationText } from './playground-animation-fields';
 import {
   CONTAINER_KEYS,
   CUSTOM_KEYS,
@@ -34,6 +35,7 @@ import {
   ORIGINS,
   PHASES,
   PRESETS,
+  SHAKE_DIRECTIONS,
   PLAYGROUND_SCENARIOS,
   SIDES,
   bodyConfig,
@@ -539,7 +541,12 @@ import {
                                 <option [value]="o">
                                   {{
                                     o ||
-                                      (preset === 'scale' || preset === 'pulse'
+                                      (preset === 'scale' ||
+                                      preset === 'scaleFade' ||
+                                      preset === 'tilt' ||
+                                      preset === 'flip' ||
+                                      preset === 'stretch' ||
+                                      preset === 'pulse'
                                         ? '(center)'
                                         : '(o lado do container)')
                                   }}
@@ -548,7 +555,11 @@ import {
                             </select>
                           </label>
                         }
-                        @if (preset === 'slide' || preset === 'slide-com-giro') {
+                        @if (
+                          preset === 'slide' ||
+                          preset === 'slideFade' ||
+                          preset === 'slide-com-giro'
+                        ) {
                           <label class="demo-field"
                             >distance (slide)
                             <input
@@ -559,10 +570,19 @@ import {
                           /></label>
                         }
                         @if (
-                          preset === 'pulse' || (phase === 'attention' && preset === 'explode')
+                          preset === 'pulse' ||
+                          preset === 'shake' ||
+                          (phase === 'attention' && preset === 'explode')
                         ) {
                           <label class="demo-field"
-                            >{{ preset === 'pulse' ? 'Pulsadas' : 'Explosões' }} (1 a 100)
+                            >{{
+                              preset === 'pulse'
+                                ? 'Pulsadas'
+                                : preset === 'shake'
+                                  ? 'Oscilações'
+                                  : 'Explosões'
+                            }}
+                            (1 a 100)
                             <input
                               type="number"
                               min="1"
@@ -573,6 +593,165 @@ import {
                               [ngModel]="current()[phase].count"
                               (ngModelChange)="patchPhase(phase, { count: number($event) })"
                           /></label>
+                        }
+                        @if (preset === 'shake') {
+                          <label class="demo-field"
+                            >Direção inicial
+                            <select
+                              [attr.data-field]="phase + '-direction'"
+                              [ngModel]="current()[phase].direction"
+                              (ngModelChange)="patchPhase(phase, { direction: $event })"
+                            >
+                              @for (direction of shakeDirections; track direction) {
+                                <option [value]="direction">
+                                  {{ direction || '(horizontal)' }}
+                                </option>
+                              }
+                            </select>
+                          </label>
+                          <label class="demo-field"
+                            >Intensidade (px)
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              placeholder="8"
+                              [attr.data-field]="phase + '-level'"
+                              [ngModel]="current()[phase].level"
+                              (ngModelChange)="patchPhase(phase, { level: number($event) })"
+                            />
+                          </label>
+                          <label class="demo-field"
+                            >Amortecimento
+                            <input
+                              type="number"
+                              min="0"
+                              max="1"
+                              step="0.1"
+                              placeholder="0.6"
+                              [attr.data-field]="phase + '-damping'"
+                              [ngModel]="current()[phase].damping"
+                              (ngModelChange)="patchPhase(phase, { damping: number($event) })"
+                            />
+                          </label>
+                        }
+                        @if (
+                          preset === 'shake' ||
+                          preset === 'slideFade' ||
+                          preset === 'scaleFade' ||
+                          preset === 'blurFade'
+                        ) {
+                          @for (field of opacityFields; track field) {
+                            @if (
+                              field !== 'returnOpacity' ||
+                              (phase === 'attention' && preset !== 'shake')
+                            ) {
+                              <label class="demo-field"
+                                >{{ field }}
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="1"
+                                  step="0.05"
+                                  [attr.data-field]="phase + '-' + field"
+                                  [ngModel]="current()[phase][field]"
+                                  (ngModelChange)="patchPhaseField(phase, field, number($event))"
+                                />
+                              </label>
+                            }
+                          }
+                        }
+                        @if (
+                          preset === 'shake' ||
+                          preset === 'slideFade' ||
+                          preset === 'scaleFade' ||
+                          animationFields(preset, phase).length
+                        ) {
+                          @for (field of phaseFlags; track field) {
+                            @if (
+                              field === 'respectReducedMotion' ||
+                              (preset === 'slideFade' &&
+                                phase !== 'attention' &&
+                                (field !== 'continueGesture' || phase === 'hide'))
+                            ) {
+                              <label class="demo-field"
+                                >{{ field }}
+                                <select
+                                  [attr.data-field]="phase + '-' + field"
+                                  [ngModel]="current()[phase][field]"
+                                  (ngModelChange)="patchPhaseField(phase, field, $event)"
+                                >
+                                  <option [ngValue]="null">Padrão</option>
+                                  <option [ngValue]="true">Sim</option>
+                                  <option [ngValue]="false">Não</option>
+                                </select>
+                              </label>
+                            }
+                          }
+                        }
+                        @for (field of animationFields(preset, phase); track field.key) {
+                          <label class="demo-field" [htmlFor]="'pg-' + phase + '-' + field.key">
+                            {{ field.label }}
+                            @if (field.kind === 'select') {
+                              <select
+                                [attr.data-field]="phase + '-' + field.key"
+                                [id]="'pg-' + phase + '-' + field.key"
+                                [ngModel]="current()[phase].effect[field.key] ?? ''"
+                                (ngModelChange)="patchEffectField(phase, field.key, $event)"
+                              >
+                                <option value="">Padrão</option>
+                                @for (choice of field.choices; track choice) {
+                                  <option [value]="choice">{{ choice }}</option>
+                                }
+                              </select>
+                            } @else if (field.kind === 'number') {
+                              <input
+                                type="number"
+                                [attr.min]="field.min"
+                                [attr.max]="field.max"
+                                [attr.step]="field.step ?? 'any'"
+                                [attr.data-field]="phase + '-' + field.key"
+                                [id]="'pg-' + phase + '-' + field.key"
+                                [ngModel]="current()[phase].effect[field.key]"
+                                (ngModelChange)="patchEffectField(phase, field.key, number($event))"
+                              />
+                            } @else {
+                              @let invalid =
+                                invalidAnimationText(field, current()[phase].effect[field.key]);
+                              <input
+                                [attr.aria-invalid]="invalid ? true : null"
+                                [attr.aria-describedby]="
+                                  invalid ? 'pg-error-' + phase + '-' + field.key : null
+                                "
+                                [attr.data-field]="phase + '-' + field.key"
+                                [id]="'pg-' + phase + '-' + field.key"
+                                [ngModel]="current()[phase].effect[field.key]"
+                                (ngModelChange)="patchEffectField(phase, field.key, $event)"
+                              />
+                              @if (invalid) {
+                                <span [id]="'pg-error-' + phase + '-' + field.key"
+                                  >Use um valor CSS válido.</span
+                                >
+                              }
+                            }
+                          </label>
+                        }
+                        @if (preset === 'scaleFade') {
+                          @for (field of scaleFields; track field) {
+                            @if (field !== 'returnScale' || phase === 'attention') {
+                              <label class="demo-field"
+                                >{{ field }}
+                                <input
+                                  type="number"
+                                  min="0.01"
+                                  step="0.01"
+                                  [attr.data-field]="phase + '-' + field"
+                                  [ngModel]="current()[phase][field]"
+                                  (ngModelChange)="patchPhaseField(phase, field, number($event))"
+                                />
+                              </label>
+                            }
+                          }
                         }
                         @if (preset === 'explode') {
                           <label class="demo-field"
@@ -1219,6 +1398,12 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
   readonly sides = SIDES;
   readonly engines = ENGINES;
   readonly presets = PRESETS;
+  readonly shakeDirections = SHAKE_DIRECTIONS;
+  readonly opacityFields = ['fromOpacity', 'toOpacity', 'returnOpacity'] as const;
+  readonly scaleFields = ['fromScale', 'toScale', 'returnScale'] as const;
+  protected readonly animationFields = animationFields;
+  protected readonly invalidAnimationText = invalidAnimationText;
+  readonly phaseFlags = ['respectReducedMotion', 'animateLayout', 'continueGesture'] as const;
   readonly phases = PHASES;
   readonly origins = ORIGINS;
   readonly phasePreset = phasePreset;
@@ -1342,6 +1527,18 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
 
   patchPosition(change: SplitContainerPosition): void {
     this.patchSelected({ position: { ...this.current().position, ...change } });
+  }
+
+  protected patchPhaseField<K extends keyof PhaseConfig>(
+    phase: Phase,
+    field: K,
+    value: PhaseConfig[K],
+  ): void {
+    this.patchPhase(phase, { [field]: value });
+  }
+
+  protected patchEffectField(phase: Phase, key: string, value: string | number | null): void {
+    this.patchPhase(phase, { effect: { ...this.current()[phase].effect, [key]: value } });
   }
 
   patchPhase(phase: Phase, change: Partial<PhaseConfig>): void {

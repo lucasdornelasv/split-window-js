@@ -2,6 +2,11 @@
 
 Os pacotes `@split-window/core`, `@split-window/css-animation`, `@split-window/keyframes-animation` e `@split-window/angular` saem juntos, com a mesma versão (semver em lockstep).
 
+## 0.12.0 — 2027-01-01
+
+- Novos presets `shake`, `slideFade` e `scaleFade` com opções para as fases de entrada, saída e atenção. O Playground oferece os três nos motores CSS e Keyframes.
+- Novos presets `tilt`, `flip`, `iris`, `blurFade`, `lift`, `stretch`, `outlinePulse` e `highlightSweep`, com configurações por fase no Playground e suporte aos motores CSS e Keyframes.
+
 ## 0.11.1 — 2026-12-31
 
 - Componentes Angular de modais e drawers executam a inicialização antes da primeira atualização do template. Formulários preenchidos em `ngOnInit` ou em `effect` já aparecem preenchidos ao abrir.

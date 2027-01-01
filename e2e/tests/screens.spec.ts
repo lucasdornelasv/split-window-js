@@ -394,6 +394,79 @@ test.describe('Modos e animação', () => {
     });
   }
 
+  test('validates and exports the new animation options in the Playground', async ({ page }) => {
+    await gotoPage(page, 'playground');
+    const field = (key: string) => page.locator(`[data-field="${key}"]`);
+    const generated = page.locator('demo-example[data-example="playground"] pre code');
+    await field('animation').check();
+    await field('show-preset').selectOption('iris');
+    await field('show-toRadius').fill('red');
+    await expect(field('show-toRadius')).toHaveAttribute('aria-invalid', 'true');
+    await expect(generated).not.toContainText("toRadius: 'red'");
+    await field('show-toRadius').fill('calc(100% + 10px)');
+    await expect(field('show-toRadius')).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(generated).toContainText('@split-window/core/animations/iris');
+    await expect(generated).toContainText("toRadius: 'calc(100% + 10px)'");
+
+    await field('show-preset').selectOption('stretch');
+    await field('show-fromScale').fill('0.005');
+    await expect(generated).toContainText('@split-window/core/animations/stretch');
+    await expect(generated).toContainText('fromScale: 0.005');
+
+    await field('show-preset').selectOption('lift');
+    await field('show-color').fill('inherit');
+    await expect(field('show-color')).toHaveAttribute('aria-invalid', 'true');
+    await field('show-color').fill('#123456');
+    await expect(field('show-color')).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(generated).toContainText("color: '#123456'");
+  });
+
+  for (const { name, property, engine } of [
+    { name: 'tilt', property: 'transform', engine: 'css' },
+    { name: 'flip', property: 'transform', engine: 'keyframes' },
+    { name: 'iris', property: 'clipPath', engine: 'css' },
+    { name: 'blurFade', property: 'filter', engine: 'keyframes' },
+    { name: 'lift', property: 'boxShadow', engine: 'css' },
+    { name: 'stretch', property: 'transform', engine: 'keyframes' },
+    { name: 'outlinePulse', property: 'outlineWidth', engine: 'css' },
+    { name: 'highlightSweep', property: 'backgroundPosition', engine: 'keyframes' },
+  ]) {
+    test(`plays ${name} across all phases with ${engine}`, async ({ page }) => {
+      await gotoPage(page, 'playground');
+      const field = (key: string) => page.locator(`[data-field="${key}"]`);
+      await field('mode').selectOption('dialog');
+      await field('target').selectOption('esquerdo');
+      await field('animation').check();
+      await field('engine').selectOption(engine);
+      await field('attentionEnabled').check();
+      for (const phase of ['show', 'attention', 'hide']) {
+        await field(`${phase}-preset`).selectOption(name);
+        await field(`${phase}-duration`).fill('1500');
+      }
+      const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+      const finish = async () => {
+        await expect
+          .poll(() =>
+            dialog.evaluate((el, key) => {
+              const effect = el.getAnimations()[0]?.effect as KeyframeEffect | undefined;
+              return new Set(effect?.getKeyframes().map((frame) => Reflect.get(frame, key))).size;
+            }, property),
+          )
+          .toBeGreaterThan(1);
+        await dialog.evaluate((el) => el.getAnimations()[0]?.finish());
+      };
+      await page.locator('[data-action="open"]').click();
+      await finish();
+      await expect(dialog).not.toHaveClass(/split-animating/);
+      await page.mouse.click(8, 8);
+      await finish();
+      await expect(dialog).not.toHaveClass(/split-animating/);
+      await page.keyboard.press('Escape');
+      await finish();
+      await expect(dialog).toBeHidden();
+    });
+  }
+
   for (const engine of ['css', 'keyframes']) {
     test(`the portable pop descriptor plays (${engine})`, async ({ page }) => {
       await gotoPage(page, 'playground');
@@ -866,6 +939,70 @@ test.describe('Playground', () => {
   });
 
   for (const engine of ['css', 'keyframes']) {
+    test(`plays slideFade, shake and scaleFade with the ${engine} engine`, async ({ page }) => {
+      await gotoPage(page, 'playground');
+      const field = (name: string) => page.locator(`[data-field="${name}"]`);
+      await field('mode').selectOption('dialog');
+      await field('target').selectOption('esquerdo');
+      await field('animation').check();
+      await field('engine').selectOption(engine);
+      await field('attentionEnabled').check();
+      await field('show-preset').selectOption('slideFade');
+      await field('show-origin').selectOption('left');
+      await field('show-distance').fill('24');
+      await field('show-fromOpacity').fill('0.25');
+      await field('attention-preset').selectOption('shake');
+      await field('attention-direction').selectOption('top');
+      await field('attention-level').fill('12');
+      await field('attention-count').fill('1');
+      await field('hide-preset').selectOption('scaleFade');
+      await field('hide-toScale').fill('0.75');
+      for (const phase of ['show', 'attention', 'hide']) {
+        await field(`${phase}-duration`).fill('1800');
+      }
+      await expect(code(page)).toContainText('@split-window/core/animations/slide-fade');
+      await expect(code(page)).toContainText('@split-window/core/animations/scale-fade');
+      await expect(code(page)).toContainText("direction: 'top'");
+
+      const dialog = page.getByRole('dialog', { name: 'Esquerdo' });
+      const frames = () =>
+        dialog.evaluate(
+          (el) =>
+            (el.getAnimations()[0]?.effect as KeyframeEffect | undefined)?.getKeyframes() ?? [],
+        );
+      const finish = () =>
+        dialog.evaluate((el) => {
+          for (const animation of el.getAnimations()) animation.finish();
+        });
+
+      await page.locator('[data-action="open"]').click();
+      await expect
+        .poll(async () => (await frames()).at(0))
+        .toMatchObject({
+          transform: 'translateX(-24px)',
+          opacity: '0.25',
+        });
+      await finish();
+      await expect(dialog).not.toHaveClass(/split-animating/);
+
+      await page.mouse.click(8, 8);
+      await expect
+        .poll(async () => (await frames()).at(1)?.['transform'])
+        .toBe('translateY(-12px)');
+      await finish();
+      await expect(dialog).not.toHaveClass(/split-animating/);
+
+      await page.keyboard.press('Escape');
+      await expect
+        .poll(async () => (await frames()).at(-1))
+        .toMatchObject({
+          transform: 'scale(0.75)',
+          opacity: '0',
+        });
+      await finish();
+      await expect(dialog).toBeHidden();
+    });
+
     test(`slides away and back as one ${engine} attention animation`, async ({ page }) => {
       await gotoPage(page, 'playground');
       const field = (name: string) => page.locator(`[data-field="${name}"]`);
