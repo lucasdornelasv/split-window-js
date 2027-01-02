@@ -19,6 +19,7 @@ import {
   SplitContainerMode,
   DefinedSplitContainerMode,
   DialogSplitContainerMode,
+  ToastSplitContainerMode,
   InlineSplitContainerMode,
   OverlaySplitContainerMode,
   PushSplitContainerMode,
@@ -116,6 +117,7 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
     push: new PushSplitContainerMode(),
     overlay: new OverlaySplitContainerMode(),
     dialog: new DialogSplitContainerMode(),
+    toast: new ToastSplitContainerMode(),
   };
 
   registerMode(key: string, input: SplitModeInput<T, D>, name = key): void {
@@ -201,6 +203,16 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
     if (key === 'body-dialog' && mode.layout !== 'dialog') {
       throw new SplitInvalidOptionError('dialog.mode', input, 'modo com layout dialog');
     }
+    if (key === 'body-toast' && mode.layout !== 'toast') {
+      throw new SplitInvalidOptionError('toast.mode', input, 'modo com layout toast');
+    }
+    if (mode.layout === 'toast' && key !== 'body-toast') {
+      throw new SplitInvalidOptionError(
+        `${key}.mode`,
+        input,
+        'layout toast exclusivo de body-toast',
+      );
+    }
     return { mode, settings: mode.settings() };
   }
 
@@ -211,12 +223,27 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
     local: object,
   ): SplitModeSettings<T> {
     const dialog = selection.mode.layout === 'dialog';
+    const toast = selection.mode.layout === 'toast';
     return mergeModeSettings(
       kind === 'body' ? { closeWhenEmpty: true } : {},
       this.defaultsFor(kind),
       dialog ? { tabs: { enabled: false }, stack: { enabled: true } } : {},
       selection.settings,
       pickModeSettings<T>(local),
+      toast
+        ? {
+            tabs: { enabled: false },
+            stack: { enabled: true },
+            openPreference: 'painel',
+            closeWhenEmpty: true,
+            backdrop: false,
+            scrollLock: false,
+            expand: false,
+            canMovePanel: false,
+            canMoveContent: false,
+            gestures: false,
+          }
+        : {},
     );
   }
 
@@ -284,12 +311,15 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
       typeof length === 'number' ? `${length}px` : length;
     const width = cssLength(dimensions?.width);
     const height = cssLength(dimensions?.height);
+    const floating = layout === 'dialog' || layout === 'toast';
+    const position = { ...settings.position, ...(floating && height && { height }) };
+    if (layout === 'toast') {
+      position.horizontal ??= 'right';
+      position.vertical ??= 'bottom';
+    }
     let size: string | null =
-      (layout === 'dialog' || side === 'left' || side === 'right' ? width : height) ??
-      settings.size ??
-      null;
-    if (kind === 'body' || layout === 'overlay' || layout === 'dialog')
-      size ??= this.config.bodySize;
+      (floating || side === 'left' || side === 'right' ? width : height) ?? settings.size ?? null;
+    if (kind === 'body' || layout === 'overlay' || floating) size ??= this.config.bodySize;
     if (layout === 'inline' && kind === 'custom') size = null;
     const { animation, animationEngine } = settings;
     const input = settings.backdrop ?? layout === 'dialog';
@@ -309,7 +339,7 @@ export class SplitModeResolver<T extends SplitStyledElement = any, D = any> {
       mode,
       kind,
       layout,
-      position: { ...settings.position, ...(layout === 'dialog' && height && { height }) },
+      position,
       backdrop,
       scrollLock: settings.scrollLock ?? false,
       closeOnEscape: settings.closeOnEscape ?? layout === 'dialog',

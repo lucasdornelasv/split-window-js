@@ -35,6 +35,8 @@ Os 23 padrões originais e os valores de fallback estão na [referência do paco
 
 Para seletores próprios, use `data-split-part` para identificar a parte e `data-container-key`, `data-panel-key`, `data-tab-id` ou `data-split-content-id` quando aplicáveis. Para camadas empilhadas, use as partes `body-host`, `dialog-layer` e `backdrop`. A zona de soltura identifica o Container dono em `data-split-owner-key`.
 
+O toast expõe `toast-layer`, `toast-stack`, `toast-item` e `toast-close`. Defina `--split-toast-z-index` para a camada fixa e `--split-toast-gap` para o espaçamento entre os itens na pilha.
+
 Posicionamento, tamanhos calculados e permissões continuam configurados nas APIs de layout e comportamento. Use as opções de `backdrop` para clique fora, bloqueio e blur. Consulte a [referência de animação CSS](../../packages/css-animation/README.md) para duração, delay e easing do motor CSS.
 
 ## Escopos Angular

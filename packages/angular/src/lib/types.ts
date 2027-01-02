@@ -60,13 +60,13 @@ export interface SplitAngularTabOptions {
 /** Display options of a container, resolved by the Angular engine. */
 export interface SplitContainerDisplayOptions {
   /**
-   * Display mode: `'inline'` (default of custom containers), `'push'`, `'dialog'`,
+   * Display mode: `'inline'` (default of custom containers), `'push'`, `'dialog'`, `'toast'`,
    * `'overlay'` (default
    * of body containers), a mode registered in `provideSplitWindows({ modes })`, an object,
    * a class extending `SplitContainerMode`, an instance or a function.
    */
   mode?: SplitModeInput;
-  /** Positioning of the dialog layout. */
+  /** Positioning of a dialog or the toast stack. */
   position?: SplitContainerPosition;
   /** Named animation, phase descriptor or set of phases. Default: off (or `containerDefaults.animation`). */
   animation?: SplitAnimationInput;
@@ -89,7 +89,7 @@ export type SplitBodyContainerOptions = Omit<
 
 export interface SplitBodyContainersConfig extends Omit<
   CoreBodyContainersConfig<HTMLElement>,
-  'defaults' | SplitBodySide
+  'defaults' | SplitBodySide | 'toast'
 > {
   /** Applies to every enabled side. */
   defaults?: SplitBodyContainerOptions;
@@ -97,6 +97,8 @@ export interface SplitBodyContainersConfig extends Omit<
   right?: boolean | SplitBodyContainerOptions;
   top?: boolean | SplitBodyContainerOptions;
   bottom?: boolean | SplitBodyContainerOptions;
+  /** Registers the viewport toast stack. Defaults to the bottom right. */
+  toast?: boolean | SplitBodyContainerOptions;
 }
 
 export type SplitExpandOptions = CoreExpandOptions<HTMLElement>;

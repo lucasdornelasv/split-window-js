@@ -20,7 +20,11 @@ import {
   type SplitContainerOptions,
   type SplitPanelSize,
 } from '../model/types.js';
-import { validateContainerKey, validateContainerOptions } from '../model/validation.js';
+import {
+  validateContainerKey,
+  validateContainerOptions,
+  validateToastPosition,
+} from '../model/validation.js';
 import { SplitContainerRef, SplitPanelRef } from '../manager/split-hierarchy-refs.js';
 import { SplitContainerStack } from '../stack/split-container-stack.js';
 import { SplitModeResolver } from '../modes/mode-resolver.js';
@@ -30,7 +34,7 @@ import {
   type SplitModeInput,
 } from '../modes/container-mode.js';
 
-const BODY_PLACEMENTS: readonly SplitBodyPlacement[] = [...SPLIT_BODY_SIDES, 'dialog'];
+const BODY_PLACEMENTS: readonly SplitBodyPlacement[] = [...SPLIT_BODY_SIDES, 'dialog', 'toast'];
 
 type AnyContainerOptions<THost> = SplitContainerOptions<THost> & SplitBodyContainerOptions<THost>;
 
@@ -279,22 +283,19 @@ export class SplitContainerRegistry<THost = unknown> {
         throw new SplitInvalidOptionError(side, value, 'boolean ou objeto de opções');
       }
       const own = value === true ? {} : value;
+      const key = bodyContainerKey(side);
       validateContainerOptions(own, `${side}.`, 'body');
       this.modeResolver.validate(own.mode, 'body', `${side}.mode`);
-      const options = this.configureOptions(
-        bodyContainerKey(side),
-        'body',
-        side === 'dialog' ? null : side,
-        {
-          ...cfg.defaults,
-          ...(side === 'dialog' && { mode: 'dialog' }),
-          ...own,
-          ...mergeModeSettings<THost>(
-            pickModeSettings<THost>(cfg.defaults),
-            pickModeSettings<THost>(own),
-          ),
-        },
-      );
+      if (side === 'toast') validateToastPosition(own.position);
+      const options = this.configureOptions(key, 'body', bodySideOf(key), {
+        ...cfg.defaults,
+        ...((side === 'dialog' || side === 'toast') && { mode: side }),
+        ...own,
+        ...mergeModeSettings<THost>(
+          pickModeSettings<THost>(cfg.defaults),
+          pickModeSettings<THost>(own),
+        ),
+      });
       enabled.set(side, options);
     }
     if (cfg.default !== undefined) {
@@ -317,13 +318,7 @@ export class SplitContainerRegistry<THost = unknown> {
         this._events.next({ type: 'updated', record: existing });
         this._syncContainerRef(existing);
       } else if (options) {
-        const record = new ContainerRecord<THost>(
-          key,
-          'body',
-          side === 'dialog' ? null : side,
-          null,
-          options,
-        );
+        const record = new ContainerRecord<THost>(key, 'body', bodySideOf(key), null, options);
         this.register(record);
       }
     }
@@ -337,7 +332,7 @@ export class SplitContainerRegistry<THost = unknown> {
     side: SplitBodySide | null,
     local: AnyContainerOptions<THost>,
   ): AnyContainerOptions<THost> {
-    const prefix = kind === 'body' ? `${side ?? 'dialog'}.` : '';
+    const prefix = kind === 'body' ? `${key.slice('body-'.length)}.` : '';
     this.modeResolver.validate(local.mode, kind, `${prefix}mode`);
     const selected = this.modeResolver.select({ key, kind, side, options: { ...local } });
     const settings = this.modeResolver.settingsFor(kind, selected, local);
@@ -347,6 +342,16 @@ export class SplitContainerRegistry<THost = unknown> {
       delete configured.closedDropZoneAnchor;
     }
     validateContainerOptions(configured, prefix, kind);
+    if (selected.mode.layout === 'toast') {
+      validateToastPosition(configured.position);
+      if (configured.allowedModes?.length) {
+        throw new SplitInvalidOptionError(
+          'toast.allowedModes',
+          configured.allowedModes,
+          'lista vazia',
+        );
+      }
+    }
     this.validatePanelDefaults(key, kind, side, configured, local);
     this.modeResolver.remember(configured, selected, local);
     return configured;
@@ -414,7 +419,7 @@ export class SplitContainerRegistry<THost = unknown> {
       throw new SplitContainerNotFoundError(
         key,
         this.keys(),
-        bodySideOf(key) !== null || key === 'body-dialog',
+        BODY_PLACEMENTS.some((placement) => bodyContainerKey(placement) === key),
       );
     }
     return record;

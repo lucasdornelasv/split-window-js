@@ -1,6 +1,87 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Catálogo de exemplos', () => {
+  test('empilha toasts no centro do viewport e fecha o vão ao remover um card', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/#/modos?exemplo=pilha-toast');
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page
+      .locator('[data-example="pilha-toast"]')
+      .getByRole('button', { name: 'Reiniciar' })
+      .click();
+    const open = page.getByRole('button', { name: 'Abrir toast', exact: true });
+    await open.click();
+    await open.click();
+    await open.click();
+
+    const stack = page.locator('[data-split-part="toast-stack"]');
+    const cards = stack.locator('split-container');
+    await expect(stack).toHaveAttribute('data-placement', 'center-center');
+    await expect(cards).toHaveCount(3);
+    await expect(cards.first()).toContainText('Aviso 3');
+    await expect(cards.last()).toContainText('Aviso 1');
+    await expect(open).toBeFocused();
+
+    const bounds = async () => {
+      const top = (await cards.first().boundingBox())!;
+      const bottom = (await cards.last().boundingBox())!;
+      return { top, bottom, centerY: (top.y + bottom.y + bottom.height) / 2 };
+    };
+    const before = await bounds();
+    expect(before.centerY).toBeCloseTo(422, 0);
+    expect(before.top.x).toBeGreaterThanOrEqual(16);
+    expect(before.top.x + before.top.width).toBeLessThanOrEqual(374);
+
+    await cards.nth(1).getByRole('button', { name: 'Fechar aba: Aviso 2' }).click();
+    await expect(cards).toHaveCount(2);
+    const after = await bounds();
+    expect(after.top.y).toBeGreaterThan(before.top.y);
+    expect(after.centerY).toBeCloseTo(422, 0);
+    expect(errors).toEqual([]);
+  });
+
+  test('devolve o foco à ação do toast depois de fechar um modal', async ({ page }) => {
+    await page.goto('/#/modos?exemplo=pilha-toast');
+    await page.getByRole('button', { name: 'Abrir toast', exact: true }).click();
+    const stack = page.locator('[data-split-part="toast-stack"]');
+    const close = stack.getByRole('button', { name: 'Fechar aba: Aviso 1' });
+    await close.focus();
+    await page
+      .locator('[data-action="open-stack-dialog"]')
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await expect(stack).toHaveAttribute('inert', '');
+    await expect(page.getByRole('dialog')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(stack).not.toHaveAttribute('inert', '');
+    await expect(close).toBeFocused();
+  });
+
+  test('mantém visível o fim da pilha de toasts na base quando há rolagem', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 260 });
+    await page.goto('/#/playground?cenario=pilha-toast');
+    await page.locator('[data-field="positionVertical"]').selectOption('bottom');
+    const open = page.getByRole('button', { name: 'Abrir Content', exact: true });
+    await open.evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+    const stack = page.locator('[data-split-part="toast-stack"]');
+    await expect(stack.locator('split-container')).toHaveCount(2);
+    await expect
+      .poll(() => stack.evaluate((element) => element.scrollHeight - element.clientHeight))
+      .toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        stack.evaluate(
+          (element) => element.scrollHeight - element.clientHeight - element.scrollTop,
+        ),
+      )
+      .toBeLessThan(2);
+  });
+
   test('abre uma seção por link direto, dá foco ao título e mostra seu código', async ({
     page,
   }) => {

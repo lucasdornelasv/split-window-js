@@ -51,7 +51,11 @@ import { SplitActiveContainerRef, SplitActivePanelRef } from '../active-refs/spl
 import type { SplitContainerElements } from '../animation/animation-engine';
 import { SplitAppearanceRegistry } from '../appearance/split-appearance-registry';
 import { scopedAppearanceTokens } from '../appearance/split-appearance-tokens';
-import { axisOf, type SplitModeContext } from '../modes/container-mode';
+import {
+  axisOf,
+  type SplitContainerPosition,
+  type SplitModeContext,
+} from '../modes/container-mode';
 import { SplitModeResolver, type SplitResolvedMode } from '../modes/mode-resolver';
 import { SplitContainerComponent } from '../shell/split-container.component';
 import {
@@ -70,7 +74,12 @@ import {
   type GestureAxis,
 } from './panel-gesture';
 import { lockScroll, scrollLockTarget } from './scroll-lock';
-import type { SplitAngularTabOptions, SplitContent, SplitTemplateContext } from '../types';
+import type {
+  SplitAngularTabOptions,
+  SplitContent,
+  SplitTemplateContext,
+  SplitWindowOptions,
+} from '../types';
 
 /** Data attached to every CDK drop list of the library. */
 export interface SplitDropListData {
@@ -95,6 +104,8 @@ export interface AngularTabHandle {
   active: SplitActiveContentRef;
   /** Container the panel is in. */
   containerKey: string | null;
+  /** Whether the caller supplied a title suitable for announcing a toast. */
+  announceTitle?: boolean;
   appearanceEffect?: EffectRef;
 }
 
@@ -130,7 +141,11 @@ export interface SplitShellEntry {
   expandCleanup: (() => void) | null;
   dialogLayer?: HTMLElement;
   releaseDialogParent?: () => void;
-  dialogFocus?: { trap: ConfigurableFocusTrap; previous: HTMLElement | null };
+  dialogFocus?: {
+    trap: ConfigurableFocusTrap;
+    previous: HTMLElement | null;
+    announcer?: HTMLElement;
+  };
   display: SplitContainerDisplay;
   /** Open layout of the mode, undone after the container hides. */
   layout: SplitStyleStash;
@@ -252,6 +267,14 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
   private readonly gestureSettles = new WeakMap<HTMLElement, Animation>();
   private layerRef: ComponentRef<SplitDropZoneLayerComponent> | null = null;
   private expandLayer: HTMLElement | null = null;
+  private toasts?: {
+    layer: HTMLElement;
+    stack: HTMLElement;
+    announcer: HTMLElement;
+    appearance: EffectRef;
+  };
+  private readonly pendingToastAnnouncements = new Set<SplitWindowRef>();
+  private toastAnnouncementTimer?: ReturnType<typeof setTimeout>;
   private readonly lastKnownRects = new WeakMap<HTMLElement, SplitRect>();
   private readonly hostObserver: ResizeObserver | null =
     this.isBrowser && typeof ResizeObserver !== 'undefined'
@@ -283,6 +306,14 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     this.layerRef?.destroy();
     this.layerRef = null;
     if (this.expandLayer) this.detach(this.expandLayer);
+    clearTimeout(this.toastAnnouncementTimer);
+    this.toastAnnouncementTimer = undefined;
+    this.pendingToastAnnouncements.clear();
+    if (this.toasts) {
+      this.toasts.appearance.destroy();
+      this.detach(this.toasts.layer);
+    }
+    this.toasts = undefined;
     this.hostObserver?.disconnect();
     this.unlistenBackdrop?.();
     this.unlistenBackdrop = undefined;
@@ -330,7 +361,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     if (prepared) this.prepared.delete(container.key);
     prepared?.stash.restore();
     const display = this.createDisplay(container);
-    const { home, bodyHost, ownedHost } = this.createPanelHost(container);
+    const { home, bodyHost, ownedHost } = this.createPanelHost(container, display.resolved);
     const componentRef = createComponent(SplitContainerComponent, {
       environmentInjector: this.environmentInjector,
     });
@@ -362,8 +393,21 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
 
   private createPanelHost(
     container: ContainerState<HTMLElement>,
+    mode: SplitResolvedMode,
     separate = container.stackEnabled === true,
   ): Pick<SplitShellEntry, 'home' | 'bodyHost' | 'ownedHost'> {
+    if (mode.layout === 'toast') {
+      const home = this.createElement('div', 'split-toast-item');
+      this.setHidden(home, true);
+      const stack = this.placeToastStack(mode.position);
+      moveNode(
+        stack,
+        home,
+        mode.position.vertical === 'bottom' ? null : stack.firstChild,
+        this.renderer,
+      );
+      return { home, bodyHost: null, ownedHost: true };
+    }
     if (container.kind === 'body') {
       const home = this.createElement('div', 'split-body-host');
       if (container.side) this.renderer.addClass(home, `split-body-host--${container.side}`);
@@ -396,7 +440,8 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     const previousHome = entry.home;
     const owned = entry.ownedHost;
     this.hostObserver?.unobserve(previousHome);
-    const home = this.createPanelHost(container, container.stackEnabled === true);
+    const display = this.createDisplay(container);
+    const home = this.createPanelHost(container, display.resolved);
     const ownerKey = container.containerKey ?? container.key;
     if (!container.stackEnabled) {
       this.prepared.get(ownerKey)?.stash.restore();
@@ -406,7 +451,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     this.detachDialog(entry);
     if (owned) this.detach(previousHome);
     Object.assign(entry, home);
-    entry.display = this.createDisplay(container);
+    entry.display = display;
     this.placeDialog(entry, container);
     this.syncBackdrop(entry);
     this.applyStatic(entry.display, this.staticElements(entry));
@@ -458,6 +503,8 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       }
       this.syncBackdrop(entry);
       this.applyStatic(entry.display, this.staticElements(entry));
+      if (entry.display.resolved.layout === 'toast')
+        this.placeToastStack(entry.display.resolved.position);
       this.bindPanelAppearance(entry, container);
       if (wasOpen) {
         this.applyLayout(entry, container);
@@ -784,7 +831,8 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     container: ContainerState<HTMLElement>,
   ): void {
     entry.appearanceEffect?.destroy();
-    const parts = [entry.dialogLayer ?? entry.bodyHost, entry.backdrop].filter(
+    const panelHost = container.containerKey === 'body-toast' ? entry.home : entry.bodyHost;
+    const parts = [entry.dialogLayer ?? panelHost, entry.backdrop].filter(
       (element): element is HTMLElement => element != null,
     );
     if (!parts.length) return;
@@ -795,7 +843,9 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
           ? 'backdrop'
           : part === entry.dialogLayer
             ? 'dialog-layer'
-            : 'body-host';
+            : part === entry.bodyHost
+              ? 'body-host'
+              : 'toast-item';
       this.renderer.setAttribute(part, 'data-split-part', name);
       this.renderer.setAttribute(part, 'data-container-key', key);
       if (container.panelKey)
@@ -885,6 +935,10 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     if (shell && layout === 'inline') {
       if (resolved.width) stash.set(shell, 'width', resolved.width);
       if (resolved.height) stash.set(shell, 'height', resolved.height);
+    }
+    if (shell && layout === 'toast') {
+      stash.set(host, 'width', size ?? this.config.bodySize);
+      if (resolved.position.height) stash.set(shell, 'height', resolved.position.height);
     }
     if (backdrop) stash.addClass(backdrop, ...resolved.backdropClass);
   }
@@ -1029,6 +1083,101 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
         );
       }
     }
+    this.activeToastAnnouncer();
+  }
+
+  private placeToastStack(position: SplitContainerPosition): HTMLElement {
+    if (!this.toasts) {
+      const layer = this.createElement('div', 'split-toast-layer');
+      const stack = this.createElement('div', 'split-toast-stack');
+      this.renderer.setAttribute(layer, 'data-split-part', 'toast-layer');
+      this.renderer.setAttribute(stack, 'data-split-part', 'toast-stack');
+      this.renderer.setAttribute(stack, 'data-container-key', 'body-toast');
+      this.renderer.appendChild(layer, stack);
+      const appearance = effect(
+        (cleanup) => {
+          const { variables } = this.appearances.resolve('body-toast');
+          const stash = new SplitStyleStash(this.domWriter);
+          for (const name of ['--split-toast-z-index', '--split-toast-gap'] as const) {
+            const value = variables?.[name];
+            if (typeof value === 'string') stash.set(layer, name, value);
+          }
+          cleanup(() => stash.restore());
+        },
+        { injector: this.environmentInjector },
+      );
+      this.toasts = { layer, stack, appearance, announcer: this.createToastAnnouncer(layer) };
+      this.renderer.appendChild(this.document.body, layer);
+    }
+    const { layer, stack } = this.toasts;
+    const vertical = position.vertical ?? 'bottom';
+    const horizontal = position.horizontal ?? 'right';
+    const placement = stack.getAttribute('data-placement');
+    if (placement && placement.startsWith('bottom-') !== (vertical === 'bottom')) {
+      const active = this.document.activeElement;
+      for (const item of Array.from(stack.children).reverse()) {
+        moveNode(stack, item, null, this.renderer);
+      }
+      if (
+        active instanceof HTMLElement &&
+        stack.contains(active) &&
+        this.document.activeElement !== active
+      )
+        active.focus({ preventScroll: true });
+    }
+    this.renderer.setAttribute(stack, 'data-placement', `${vertical}-${horizontal}`);
+    this.domWriter.setStyle(
+      stack,
+      'align-self',
+      { top: 'start', center: 'center', bottom: 'end' }[vertical],
+    );
+    this.domWriter.setStyle(stack, 'justify-items', horizontal);
+    this.setFloatingMargin(layer, position.margin ?? '1rem');
+    stack.scrollTop = vertical === 'bottom' ? stack.scrollHeight : 0;
+    this.activeToastAnnouncer();
+    return stack;
+  }
+
+  private createToastAnnouncer(parent: HTMLElement): HTMLElement {
+    const region = this.createElement('div', 'split-toast-announcer');
+    this.renderer.setAttribute(region, 'aria-live', 'polite');
+    this.renderer.setAttribute(region, 'aria-atomic', 'true');
+    this.renderer.appendChild(parent, region);
+    return region;
+  }
+
+  private activeToastAnnouncer(): HTMLElement | undefined {
+    if (!this.toasts) return;
+    const { stack, announcer } = this.toasts;
+    const modal = [...this.opened.values()].reverse().find((entry) => entry.dialogFocus);
+    const focus = modal?.dialogFocus;
+    if (!modal || !focus) {
+      this.renderer.removeAttribute(stack, 'inert');
+      return announcer;
+    }
+    this.renderer.setAttribute(stack, 'inert', '');
+    return (focus.announcer ??= this.createToastAnnouncer(modal.shell));
+  }
+
+  private announceToast(key: string): void {
+    const ref = this.manager.getTabs(key)[0];
+    const handle = ref?._state.handle as AngularTabHandle | undefined;
+    if (!handle?.announceTitle || !ref.title.trim()) return;
+    this.pendingToastAnnouncements.add(ref);
+    if (this.toastAnnouncementTimer !== undefined) return;
+    const announcer = this.activeToastAnnouncer();
+    if (announcer) this.renderer.setProperty(announcer, 'textContent', '');
+    this.toastAnnouncementTimer = setTimeout(() => {
+      this.toastAnnouncementTimer = undefined;
+      const message = [...this.pendingToastAnnouncements]
+        .filter((toast) => toast.isOpen && toast.containerKey === 'body-toast')
+        .map((toast) => toast.title.trim())
+        .filter(Boolean)
+        .join('. ');
+      this.pendingToastAnnouncements.clear();
+      const region = this.activeToastAnnouncer();
+      if (region && message) this.renderer.setProperty(region, 'textContent', message);
+    }, 100);
   }
 
   private placeDialog(entry: SplitShellEntry, container: ContainerState<HTMLElement>): void {
@@ -1063,19 +1212,25 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     set('position', parent ? 'absolute' : 'fixed');
     set('justify-items', position.horizontal ?? 'center');
     set('align-items', vertical[position.vertical ?? 'center']);
-    const margin = position.margin ?? '1rem';
-    const length = (value: string | number) => (typeof value === 'number' ? `${value}px` : value);
-    if (typeof margin === 'object') {
-      for (const side of ['top', 'right', 'bottom', 'left'] as const) {
-        set(`padding-${side}`, length(margin[side] ?? 0));
-      }
-    } else {
-      set('padding', length(margin));
-    }
+    this.setFloatingMargin(layer, position.margin ?? '1rem');
     set('--split-dialog-width', size ?? this.config.bodySize);
     set('--split-dialog-height', position.height ?? 'auto');
     this.renderer.appendChild(target, layer);
     moveNode(layer, shell, null, this.renderer);
+  }
+
+  private setFloatingMargin(
+    layer: HTMLElement,
+    margin: NonNullable<SplitContainerPosition['margin']>,
+  ): void {
+    const length = (value: string | number) => (typeof value === 'number' ? `${value}px` : value);
+    if (typeof margin === 'object') {
+      for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+        this.domWriter.setStyle(layer, `padding-${side}`, length(margin[side] ?? 0));
+      }
+    } else {
+      this.domWriter.setStyle(layer, 'padding', length(margin));
+    }
   }
 
   private detachDialog(entry: SplitShellEntry): void {
@@ -1194,19 +1349,41 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       entry.modeCtx = null;
       const focus = entry.dialogFocus;
       entry.dialogFocus = undefined;
-      focus?.trap.destroy();
-      focus?.previous?.focus({ preventScroll: true });
+      if (focus) {
+        if (focus.announcer) this.detach(focus.announcer);
+        focus.trap.destroy();
+        this.activeToastAnnouncer();
+        focus.previous?.focus({ preventScroll: true });
+      }
     }
   }
 
   private setVisible(entry: SplitShellEntry, visible: boolean): void {
     this.setHidden(entry.shell, !visible);
     if (entry.bodyHost) this.setHidden(entry.bodyHost, !visible || !!entry.dialogLayer);
+    if (entry.display.resolved.layout === 'toast') this.setHidden(entry.home, !visible);
     if (entry.dialogLayer) this.setHidden(entry.dialogLayer, !visible);
     if (entry.backdrop) this.setHidden(entry.backdrop, !visible);
   }
 
   // ------------------------------------------------------------ transition hooks
+
+  override setContainerOpen(
+    container: ContainerState<HTMLElement>,
+    open: boolean,
+  ): void | Promise<void> {
+    const entry = this.shells.get(container.key);
+    if (!open || entry?.display.resolved.layout !== 'toast' || !entry.display.resolved.animated)
+      return super.setContainerOpen(container, open);
+
+    // Toast height comes from the Content, which the manager renders in the same turn.
+    return Promise.resolve()
+      .then(() => {
+        if (container.open && this.shells.get(container.key) === entry)
+          return super.setContainerOpen(container, true);
+      })
+      .catch((error: unknown) => this.reportError(error));
+  }
 
   protected isMounted(container: ContainerState<HTMLElement>): boolean {
     return this.shells.has(container.key);
@@ -1231,6 +1408,10 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     this.setVisible(entry, true);
     this.applyLayout(entry, container);
     this.updateBackdropStack();
+    if (entry.display.resolved.layout === 'toast') {
+      this.scrollToastStack(entry.display.resolved.position.vertical);
+      this.announceToast(container.key);
+    }
   }
 
   protected leave(container: ContainerState<HTMLElement>): void {
@@ -1444,7 +1625,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     content: SplitContent,
     tab: TabState,
     ref: SplitWindowRef,
-    options: SplitAngularTabOptions | undefined,
+    options: SplitWindowOptions | undefined,
   ): AngularTabHandle {
     const active = new SplitActiveContentRef(ref);
     const panel = this.createElement('div', 'split-tab-panel');
@@ -1462,6 +1643,7 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
       cd: null,
       active,
       containerKey: null,
+      announceTitle: options?.title !== undefined,
     };
     if (!this.isBrowser) return handle;
 
@@ -1549,6 +1731,14 @@ export class AngularSplitEngine extends BaseSplitWindowEngine<
     } catch (error) {
       console.error('[split-window] erro ao renderizar a aba', error);
     }
+    const entry = h.containerKey ? this.shells.get(h.containerKey) : undefined;
+    if (entry?.modeCtx?.layout === 'toast')
+      this.scrollToastStack(entry.display.resolved.position.vertical);
+  }
+
+  private scrollToastStack(vertical: SplitContainerPosition['vertical']): void {
+    const stack = this.toasts?.stack;
+    if (stack) stack.scrollTop = vertical === 'bottom' ? stack.scrollHeight : 0;
   }
 
   deactivate(handle: unknown): void {

@@ -46,7 +46,23 @@ import { SPLIT_CONTAINER_STYLES } from './split-styles';
   },
   template: `
     @if (view(); as v) {
-      <split-tab-strip [view]="v" />
+      @if (ownerKey() === 'body-toast') {
+        @if (v.tabs[0]; as toast) {
+          @if (toast.closable) {
+            <button
+              type="button"
+              class="split-toast-close"
+              data-split-part="toast-close"
+              [attr.aria-label]="labels.closeTab + ': ' + toast.title"
+              (click)="closeToast(toast.ref)"
+            >
+              ×
+            </button>
+          }
+        }
+      } @else {
+        <split-tab-strip [view]="v" />
+      }
       <div
         #content
         class="split-content"
@@ -82,7 +98,8 @@ export class SplitContainerComponent implements OnInit {
   readonly containerKey = input.required<string>();
   readonly view = signal<SplitContainerView<HTMLElement> | null>(null);
   readonly highlight = signal(false);
-  readonly emptyLabel = inject(SPLIT_WINDOW_CONFIG).labels.emptyContainer;
+  protected readonly labels = inject(SPLIT_WINDOW_CONFIG).labels;
+  readonly emptyLabel = this.labels.emptyContainer;
   protected readonly ownerKey = computed(
     () => this.view()?.container.containerKey ?? this.containerKey(),
   );
@@ -133,6 +150,10 @@ export class SplitContainerComponent implements OnInit {
   onDrop(event: CdkDragDrop<SplitDropListData, SplitDropListData, SplitWindowRef>): void {
     this.highlight.set(false);
     this.engine.handleDrop(event);
+  }
+
+  protected closeToast(ref: SplitWindowRef): void {
+    void this.manager.requestTabClose(ref);
   }
 
   onKeydown(event: KeyboardEvent): void {

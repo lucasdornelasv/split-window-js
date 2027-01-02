@@ -1,5 +1,6 @@
 import { validateAnimation, validateAnimationEngine } from '../animation/animation-engine.js';
 import { SplitInvalidOptionError } from '../errors/errors.js';
+import type { SplitContainerPosition } from '../modes/container-mode.js';
 import {
   SPLIT_BODY_SIDES,
   type SplitBackdropInput,
@@ -124,6 +125,29 @@ export function validateExpandOptions(
   optionalBoolean('expand.restoreOnEscape', value.restoreOnEscape);
   if (typeof value.bounds === 'string' && value.bounds.trim() === '') {
     fail('expand.bounds', value.bounds, "'viewport', elemento, seletor CSS ou função");
+  }
+}
+
+export function validateToastPosition(value: SplitContainerPosition | undefined): void {
+  if (value === undefined) return;
+  const option = 'toast.position';
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    fail(option, value, 'objeto de posição');
+  const { horizontal, vertical, viewport, margin, height } = value;
+  if (horizontal !== undefined && !['left', 'center', 'right'].includes(horizontal))
+    fail(`${option}.horizontal`, horizontal, 'left | center | right');
+  if (vertical !== undefined && !['top', 'center', 'bottom'].includes(vertical))
+    fail(`${option}.vertical`, vertical, 'top | center | bottom');
+  if (viewport !== undefined && viewport !== true) fail(`${option}.viewport`, viewport, 'true');
+  optionalString(`${option}.height`, height, false);
+  const validateMargin = (name: string, length: unknown) => {
+    if (typeof length === 'number') optionalNonNegative(name, length);
+    else optionalString(name, length, false);
+  };
+  if (margin && typeof margin === 'object' && !Array.isArray(margin)) {
+    for (const side of SPLIT_BODY_SIDES) validateMargin(`${option}.margin.${side}`, margin[side]);
+  } else {
+    validateMargin(`${option}.margin`, margin);
   }
 }
 

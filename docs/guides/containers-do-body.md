@@ -1,6 +1,6 @@
 # Containers do body
 
-Os Containers do body têm cinco chaves reservadas (`body-left`, `body-right`, `body-top`, `body-bottom` e `body-dialog`). Nas quatro laterais, o modo padrão abre um Painel com abas sobre a página. Em `body-dialog`, cada Content abre no próprio Painel por padrão. Os Painéis são montados na primeira abertura e fecham quando ficam vazios (`closeWhenEmpty: true`).
+Os Containers do body têm seis chaves reservadas (`body-left`, `body-right`, `body-top`, `body-bottom`, `body-dialog` e `body-toast`). Nas quatro laterais, o modo padrão abre um Painel com abas sobre a página. Em `body-dialog`, cada Content abre no próprio Painel por padrão. Os Painéis são montados na primeira abertura e fecham quando ficam vazios (`closeWhenEmpty: true`).
 
 Nenhum lado vem habilitado. `useBodyContainers()` sem argumentos equivale a `{ right: true, dialog: true, default: 'right' }`. Com um objeto, habilita só os lados informados: `true` usa apenas os `defaults`, e um objeto sobrescreve qualquer opção para aquele lado. As opções aceitas são as de container, com o lado vindo da chave. `size` define a largura nas laterais e a altura no topo e rodapé (padrão `'420px'`). `mode: 'push'` faz o painel empurrar a página em vez de abrir por cima (`overlay`, o padrão); veja [Modos e animação](modos-e-animacao.md).
 
@@ -9,6 +9,35 @@ Também dá para ligar direto no provide, sem `provideAppInitializer`: `provideS
 `body-dialog` usa um diálogo centralizado na viewport por padrão. Para um Painel em `body-right` assumir essa apresentação, inclua `dialog` em `allowedModes` do lado direito.
 
 Com `mode: 'dialog'`, a chave continua identificando o container, e `position.horizontal` e `position.vertical` definem a posição. Nesse layout, `size` define a largura e `backdrop` controla o fundo e a interação fora do painel. Veja [Dialog](modos-e-animacao.md#dialog).
+
+## Toast
+
+Habilite `body-toast` com `toast: true` ou um objeto. Cada `open()` cria um Painel com um Content. `position.horizontal` aceita `left`, `center` e `right`. `position.vertical` aceita `top`, `center` e `bottom`. A posição padrão é o canto inferior direito da viewport.
+
+```ts
+provideSplitWindows({
+  bodyContainers: {
+    right: true,
+    default: 'right',
+    toast: {
+      position: { horizontal: 'center', vertical: 'top', margin: 16 },
+      panel: { defaultSize: { width: 360 } },
+      stack: { max: 4, onReject: 'cancel' },
+    },
+  },
+});
+
+const ref = manager.open(AvisoSalvoComponent, {
+  containerKey: 'body-toast',
+  title: 'Alterações salvas',
+});
+```
+
+Os toasts mais recentes entram no início da pilha no topo ou no centro vertical e no fim da pilha na base. No centro vertical, o conjunto inteiro é centralizado. O Painel permanece na pilha e conta para `stack.max` até o fim da animação de saída. Reconfigurar `position` muda a pilha inteira de lugar.
+
+O toast abre acima dos painéis flutuantes da biblioteca, sem backdrop e sem mover o foco. Um `title` explícito é anunciado ao abrir. O botão de fechar e `ref.dismiss()` usam o guard `canClose`. Os toasts continuam visíveis durante um diálogo modal da biblioteca, com seus controles temporariamente inertes.
+
+`toast` é um nome de modo reservado e seu layout pertence a `body-toast`. Uma definição registrada com outro nome pode usar `extends: 'toast'` e ser selecionada na configuração desse Container. Veja o [exemplo de toasts na tela Modos](http://localhost:4200/#/modos?exemplo=pilha-toast).
 
 ## Exemplo
 

@@ -74,7 +74,7 @@ const ref = manager.open(NoteTabComponent, {
 manager.open(NoteTabComponent, { panelKey: ref.panelKey!, openMode: 'tab' });
 ```
 
-O exemplo de painéis empilhados na tela `#/modos` usa o mesmo registro. Com `stack.enabled: false`, o Container admite um Painel por vez. Com `tabs.enabled: false`, o Painel admite um Content. Por padrão, `dialog` habilita `stack` e desabilita `tabs`. Os outros modos habilitam `tabs` e desabilitam `stack`. `showWhenMultiple` exibe as abas a partir do segundo Content, mantendo os controles do Painel visíveis.
+O exemplo de painéis empilhados na tela `#/modos` usa o mesmo registro. Com `stack.enabled: false`, o Container admite um Painel por vez. Com `tabs.enabled: false`, o Painel admite um Content. Por padrão, `dialog` habilita `stack` e desabilita `tabs`. `toast` sempre usa a pilha com um Content por Painel. Os demais modos habilitam `tabs` e desabilitam `stack` por padrão. `showWhenMultiple` exibe as abas a partir do segundo Content, mantendo os controles do Painel visíveis.
 
 Tanto `stack.max` quanto `tabs.max` aceitam um número ou uma função que retorna `true` quando se atingiu o limite. `canOpen` pode recusar mesmo com uma vaga livre. As verificações são síncronas. `tabs.onFull` e `tabs.onReject` seguem as políticas de abas. Para `stack.onFull`, o comportamento disponível é rejeitar a criação. `stack.onReject` decide entre erro, cancelamento ou redirecionamento. Os aliases `maxTabs`, `onFull` e `onReject` antigos continuam disponíveis.
 

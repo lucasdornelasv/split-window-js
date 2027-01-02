@@ -14,7 +14,7 @@ import type {
 export type SplitBodySide = 'left' | 'right' | 'top' | 'bottom';
 
 /** Reserved keys of the body containers. */
-export type SplitBodyPlacement = SplitBodySide | 'dialog';
+export type SplitBodyPlacement = SplitBodySide | 'dialog' | 'toast';
 export type SplitBodyContainerKey = `body-${SplitBodyPlacement}`;
 
 /** All body sides, in a stable order. */
@@ -214,8 +214,9 @@ export interface SplitExpandOptions<THost = unknown> {
  * - `push`: the panel takes space next to the content and pushes it while open.
  * - `overlay`: the panel floats over the content (default of body containers).
  * - `dialog`: a floating panel positioned within the viewport or its parent.
+ * - `toast`: independent floating panels stacked at a position in the viewport.
  */
-export type SplitContainerLayout = 'inline' | 'push' | 'overlay' | 'dialog';
+export type SplitContainerLayout = 'inline' | 'push' | 'overlay' | 'dialog' | 'toast';
 
 /** All layouts, in a stable order. */
 export const SPLIT_CONTAINER_LAYOUTS: readonly SplitContainerLayout[] = [
@@ -223,6 +224,7 @@ export const SPLIT_CONTAINER_LAYOUTS: readonly SplitContainerLayout[] = [
   'push',
   'overlay',
   'dialog',
+  'toast',
 ];
 
 /** Visual and pointer behavior of a container backdrop. */
@@ -272,7 +274,7 @@ export interface SplitContainerOptions<THost = unknown> {
   openPreference?: Exclude<SplitOpenMode, 'auto'>;
   /** Built-in layout, registered mode name, definition, mode class, instance, or factory. */
   mode?: SplitModeInput;
-  /** Positioning of the dialog inside the viewport or parent. */
+  /** Positioning of a dialog or the toast stack. */
   position?: SplitContainerPosition;
   /** Open, close, and attention animation options. */
   animation?: SplitAnimationInput<THost>;
@@ -331,6 +333,8 @@ export interface SplitBodyContainersConfig<THost = unknown> {
   bottom?: boolean | SplitBodyContainerOptions<THost>;
   /** Registers a body-level dialog. */
   dialog?: boolean | SplitBodyContainerOptions<THost>;
+  /** Registers the viewport toast stack. Defaults to the bottom right. */
+  toast?: boolean | SplitBodyContainerOptions<THost>;
   /** Makes this body container the default. */
   default?: SplitBodyPlacement;
 }

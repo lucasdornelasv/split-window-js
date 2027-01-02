@@ -116,7 +116,7 @@ manager.destroy(); // completa os observables
 
 Para inicializar em memória, use `manager.create(content, { persist: true })` e depois `ref.open()`. Um adaptador que oferece persistência implementa `detachTab(handle)`, que remove o Content do Painel e mantém a instância. `initializeTab(handle)` permite inicialização imediata em `create()`.
 
-As classes `InlineSplitContainerMode`, `PushSplitContainerMode`, `OverlaySplitContainerMode` e `DialogSplitContainerMode` estão disponíveis no core. `registry.registerMode(key, mode, { name })` registra modos reutilizáveis. O adaptador fornece ao modo as medidas, estilos e objetos da plataforma.
+As classes `InlineSplitContainerMode`, `PushSplitContainerMode`, `OverlaySplitContainerMode`, `DialogSplitContainerMode` e `ToastSplitContainerMode` estão disponíveis no core. `registry.registerMode(key, mode, { name })` registra modos reutilizáveis. O adaptador fornece ao modo as medidas, estilos e objetos da plataforma.
 
 API pública do manager:
 

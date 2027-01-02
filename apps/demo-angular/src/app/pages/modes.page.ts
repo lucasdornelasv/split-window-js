@@ -5,6 +5,7 @@ import {
   inject,
   signal,
   type OnDestroy,
+  type TemplateRef,
 } from '@angular/core';
 import {
   SplitContainerDirective,
@@ -15,6 +16,7 @@ import {
   type SplitBodyContainerOptions,
   type SplitContainerOptions,
   type SplitModeSettings,
+  type SplitTemplateContext,
   type SplitWindowRef,
 } from '@split-window/angular';
 import { fadeAnim, fadeOnHideAnim } from '@split-window/core/animations/fade';
@@ -63,6 +65,13 @@ const BOTTOM_SHEET: SplitBodyContainerOptions = {
   tabs: { enabled: false },
   gestures: { dismiss: true, snapPoints: ['25vh', '55vh', '85vh'] },
   animation: 'slide',
+};
+
+const TOAST: SplitBodyContainerOptions = {
+  position: { vertical: 'center', horizontal: 'center', margin: 16 },
+  panel: { defaultSize: { width: 360 } },
+  stack: { max: 4, onReject: 'cancel' },
+  animation: 'fade',
 };
 
 const BOTTOM_SHEET_CODE = `registry.useBodyContainers({
@@ -381,6 +390,22 @@ provideSplitWindows({
       </button>
     </demo-example>
 
+    <demo-example
+      name="pilha-toast"
+      heading="Empilhar toasts"
+      [code]="toastCode"
+      preset="pilha-toast"
+      [resettable]="true"
+      (restart)="clear('body-toast')"
+    >
+      <button type="button" class="demo-button primary" (click)="openToast(toastContent)">
+        Abrir toast
+      </button>
+      <ng-template #toastContent let-toast>
+        <p class="toast-message">{{ toast.title() }}</p>
+      </ng-template>
+    </demo-example>
+
     @for (example of engineExamples; track example.key) {
       <demo-example
         [name]="example.key"
@@ -477,12 +502,17 @@ provideSplitWindows({
       padding: 12px;
       color: var(--demo-muted);
     }
+    .toast-message {
+      margin: 0;
+      padding: 0 1rem 1rem;
+    }
   `,
 })
 export default class ModesPage implements OnDestroy {
   private readonly manager = inject(SplitWindowManager);
   private readonly registry = inject(SplitContainerRegistry);
   private bodyChanged = false;
+  private toastSequence = 0;
   private readonly bodyContents = new Set<SplitWindowRef>();
   readonly inlineStack: SplitContainerOptions = {
     name: 'Resultados',
@@ -502,6 +532,14 @@ export default class ModesPage implements OnDestroy {
 manager.open(NoteTabComponent, { containerKey: 'pilha-inline', openMode: 'auto' });`;
   readonly stackDialogCode = `registry.useBodyContainers();
 manager.open(NoteTabComponent, { containerKey: 'body-dialog' }); // Cada chamada abre um diálogo.`;
+  readonly toastCode = `registry.useBodyContainers({
+  right: true,
+  dialog: true,
+  default: 'right',
+  toast: ${literal(TOAST)},
+});
+
+manager.open(toastContent, { containerKey: 'body-toast', title: 'Alterações salvas' });`;
   readonly bodyPushCode = BODY_PUSH_CODE;
   readonly bottomSheetCode = BOTTOM_SHEET_CODE;
   readonly dialogViewport: SplitContainerOptions = { mode: 'dialogo-demo' };
@@ -687,7 +725,8 @@ manager.open(NoteTabComponent, { containerKey: '${key}' });`;
   }
 
   clear(key: string): void {
-    void this.manager.dismissAll({ containerKey: key, force: true });
+    if (this.registry.hasContainer(key))
+      void this.manager.dismissAll({ containerKey: key, force: true });
   }
 
   resetTransitions(): void {
@@ -750,6 +789,24 @@ manager.open(NoteTabComponent, { containerKey: '${key}' });`;
       this.manager.open(NoteTabComponent, {
         containerKey: 'body-bottom',
         title: 'Painel inferior',
+      }),
+    );
+  }
+
+  openToast(content: TemplateRef<SplitTemplateContext>): void {
+    if (!this.registry.hasContainer('body-toast')) {
+      this.registry.useBodyContainers({
+        right: true,
+        dialog: true,
+        default: 'right',
+        toast: TOAST,
+      });
+      this.bodyChanged = true;
+    }
+    this.trackBody(
+      this.manager.open(content, {
+        containerKey: 'body-toast',
+        title: `Aviso ${++this.toastSequence}`,
       }),
     );
   }

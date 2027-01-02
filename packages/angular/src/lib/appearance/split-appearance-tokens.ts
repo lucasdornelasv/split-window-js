@@ -128,6 +128,8 @@ export const SPLIT_APPEARANCE_TOKENS = {
     '--split-drop-zone-z-index',
     '--split-drag-preview-z-index',
     '--split-overlay-z-index',
+    '--split-toast-z-index',
+    '--split-toast-gap',
   ],
 } as const;
 

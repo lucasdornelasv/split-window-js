@@ -16,7 +16,7 @@ import { SplitStyleStash, type SplitStyledElement } from '../utils/dom.js';
 /** One class, several separated by spaces, or a list. */
 export type SplitClassInput = string | readonly string[];
 
-/** Position of a dialog within the viewport or the container host's parent. */
+/** Position of a dialog or toast stack. Toasts are always anchored to the viewport. */
 export interface SplitContainerPosition {
   /** Anchors to the viewport (default). False anchors to the container host's parent. */
   viewport?: boolean;
@@ -52,7 +52,7 @@ export interface SplitModeSettings<T = any> extends Pick<
   | 'gestures'
   | 'animationEngine'
 > {
-  /** Positioning of the dialog layout. */
+  /** Positioning of the dialog or toast layout. */
   position?: SplitContainerPosition;
   /** Edge the panel docks to (custom containers). Default: `'right'`. */
   side?: SplitBodySide;
@@ -165,7 +165,8 @@ export abstract class SplitContainerMode<T extends SplitStyledElement = any, D =
     ctx: SplitModeContext<T, D>,
     open: SplitAnimationFrame,
   ): SplitAnimationFrame {
-    if (this.layout === 'inline' || this.layout === 'dialog') return { ...open, opacity: 0 };
+    if (this.layout === 'inline' || this.layout === 'dialog' || this.layout === 'toast')
+      return { ...open, opacity: 0 };
     return { ...open, rect: offsetRect(open.rect, ctx.side) };
   }
 }
@@ -286,6 +287,18 @@ export class DialogSplitContainerMode<
 
   override settings(): SplitModeSettings<T> {
     return { closeWhenEmpty: true };
+  }
+}
+
+/** Independent floating panels positioned together in the viewport. */
+export class ToastSplitContainerMode<
+  T extends SplitStyledElement = any,
+  D = any,
+> extends SplitContainerMode<T, D> {
+  readonly layout = 'toast' as const;
+
+  override settings(): SplitModeSettings<T> {
+    return { position: { horizontal: 'right', vertical: 'bottom', viewport: true } };
   }
 }
 

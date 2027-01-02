@@ -2,12 +2,12 @@
 
 A seção **Aparência e templates** aplica receitas ou variáveis por aplicação, Container, Painel ou Aba. Abra um Content no Container selecionado para editar os escopos de Painel e Aba. Troque ícones ou botões, adicione um badge e copie o CSS ou os templates Angular. **Restaurar aparência** limpa apenas o escopo selecionado. Veja o [catálogo e os contratos de aparência](aparencia.md).
 
-O playground monta, numa tela só, qualquer combinação de containers e de opções. Ele tem oito containers de exemplo:
+O playground monta, numa tela só, qualquer combinação de containers e de opções. Ele tem nove containers de exemplo:
 
 - três da página: `esquerdo`, `direito` e `inferior`, em hosts ao lado e abaixo de um "conteúdo da página", para experimentar `push`, `overlay` e `dialog`;
-- os cinco do body: `body-left`, `body-right`, `body-top`, `body-bottom` e `body-dialog`.
+- os seis do body: `body-left`, `body-right`, `body-top`, `body-bottom`, `body-dialog` e `body-toast`.
 
-Escolha um **Cenário inicial** para carregar uma configuração, como diálogo com blur, push lateral, pilha ou Painel inferior com gestos. Os links **Editar no Playground** do catálogo preenchem esse seletor. Use **Configuração livre** para começar do padrão.
+Escolha um **Cenário inicial** para carregar uma configuração, como diálogo com blur, push lateral, pilha de toasts ou Painel inferior com gestos. Os links **Editar no Playground** do catálogo preenchem esse seletor. Use **Configuração livre** para começar do padrão.
 
 A barra de ações fica acima da área de demonstração. Abra **Código** junto da demonstração para inspecionar ou copiar a configuração. O editor agrupa os ajustes por Container, posição, Painéis e abas, animação, backdrop e abertura.
 

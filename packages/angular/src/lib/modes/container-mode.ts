@@ -13,6 +13,7 @@ export {
   PushSplitContainerMode,
   OverlaySplitContainerMode,
   DialogSplitContainerMode,
+  ToastSplitContainerMode,
   DefinedSplitContainerMode,
   offsetRect,
   axisOf,

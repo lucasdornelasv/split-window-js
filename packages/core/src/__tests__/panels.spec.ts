@@ -2,6 +2,54 @@ import { describe, expect, it } from 'vitest';
 import { flush, host, setup } from './helpers.js';
 
 describe('panels', () => {
+  it('opens one panel per toast and counts it until the exit releases its slot', async () => {
+    const { registry, controller, open } = setup();
+    registry.useBodyContainers({ right: true, toast: { stack: { max: 2, onReject: 'cancel' } } });
+    const first = open({ containerKey: 'body-toast' });
+    const second = open({ containerKey: 'body-toast' });
+    expect(controller.getPanelKeys('body-toast')).toEqual([first.panelKey, second.panelKey]);
+    expect(controller.getContainerView(first.panelKey!)?.showTabs).toBe(false);
+    expect(open({ containerKey: 'body-toast' }).rejected).toBe(true);
+    const closing = first.dismiss();
+    expect(open({ containerKey: 'body-toast' }).rejected).toBe(true);
+    await closing;
+    expect(open({ containerKey: 'body-toast' }).isOpen).toBe(true);
+    expect(second.isOpen).toBe(true);
+  });
+
+  it('resolves toast positioning and reserves the layout for body-toast', () => {
+    const { registry, controller, open } = setup();
+    expect(() => open({ containerKey: 'body-toast' })).toThrow(/não está habilitado/);
+    expect(() => registry.useBodyContainers({ right: { mode: 'toast' } })).toThrow(/body-toast/);
+    expect(() => registry.registerContainer('notice', host(), { allowedModes: ['toast'] })).toThrow(
+      /body-toast/,
+    );
+    expect(() => registry.useBodyContainers({ toast: { mode: 'overlay' } })).toThrow(/toast.mode/);
+    expect(() => registry.useBodyContainers({ toast: { position: { viewport: false } } })).toThrow(
+      /toast.position.viewport/,
+    );
+
+    registry.useBodyContainers({
+      right: true,
+      toast: { mode: { extends: 'toast' }, position: { vertical: 'center', horizontal: 'center' } },
+    });
+    const toast = open({ containerKey: 'body-toast' });
+    const panelKey = toast.panelKey!;
+    const normal = open({ containerKey: 'body-right' });
+    expect(registry.modeResolver.resolve(registry._panel(panelKey)!)).toMatchObject({
+      layout: 'toast',
+      position: { vertical: 'center', horizontal: 'center' },
+      backdrop: null,
+    });
+    expect(() => open({ containerKey: 'body-toast', openMode: 'tab' })).toThrow(/openMode/);
+    expect(() => open({ panelKey })).toThrow(/panelKey/);
+    expect(toast.moveToPanel('body-right')).toBe(false);
+    expect(normal.moveToPanel('body-toast')).toBe(false);
+    expect(controller.movePanel(panelKey, 'body-right')).toBe(false);
+    controller.expandContainer(panelKey);
+    expect(controller.isContainerExpanded(panelKey)).toBe(false);
+  });
+
   it('tries the opening preference before falling back and applies guards in both paths', () => {
     const { registry, controller, open } = setup();
     registry.registerContainer('results', host(), {

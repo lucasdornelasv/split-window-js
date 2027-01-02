@@ -8,6 +8,7 @@ Todo container tem um **layout**, que diz como ele ocupa espaço:
 | `push`    | O host ocupa espaço no fluxo e fica com tamanho 0 enquanto o container está fechado. Ao abrir, cresce até `size` (ou o tamanho natural) e empurra os vizinhos. | Soma `size` ao padding do `pushTarget` (padrão: `document.body`) e define `--split-body-offset-<lado>` no `<html>`. |
 | `overlay` | O host vira uma âncora sem tamanho, e o painel flutua sobre o conteúdo encostado na borda `side` do host.                                                      | **Padrão.** Painel `fixed` na borda da janela.                                                                      |
 | `dialog`  | Painel flutuante na viewport ou dentro do pai do host.                                                                                                         | Painel flutuante na viewport ou no `body`.                                                                          |
+| `toast`   | Disponível via `body-toast`.                                                                                                                                   | Pilha de Painéis independentes em uma posição da viewport. Veja [Toast](containers-do-body.md#toast).               |
 
 `side` (`left`, `right`, `top`, `bottom`) é a borda em que o painel encosta. No body ele vem da chave (`body-right`…); nos containers custom o padrão é `'right'`. `size` é a largura (left/right) ou a altura (top/bottom).
 
@@ -49,7 +50,7 @@ registry.registerMode(
 registry.registerContainer('detalhes', host, { mode: 'dialogo-amplo' });
 ```
 
-`registry.getModeName('dialogo-amplo')` retorna o nome de exibição. Se ele for omitido, retorna a chave. Registrar novamente uma chave customizada substitui sua definição para registros e reconfigurações posteriores de Containers. As chaves `inline`, `push`, `overlay` e `dialog` são reservadas.
+`registry.getModeName('dialogo-amplo')` retorna o nome de exibição. Se ele for omitido, retorna a chave. Registrar novamente uma chave customizada substitui sua definição para registros e reconfigurações posteriores de Containers. As chaves `inline`, `push`, `overlay`, `dialog` e `toast` são reservadas.
 
 ## Modos disponíveis no Painel
 

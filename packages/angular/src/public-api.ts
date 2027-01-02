@@ -78,6 +78,7 @@ export {
   OverlaySplitContainerMode,
   DefinedSplitContainerMode,
   DialogSplitContainerMode,
+  ToastSplitContainerMode,
   offsetRect,
   axisOf,
 } from './lib/modes/container-mode';

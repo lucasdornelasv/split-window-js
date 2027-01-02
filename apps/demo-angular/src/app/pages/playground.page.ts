@@ -160,6 +160,7 @@ import {
         </fieldset>
 
         <fieldset data-editor>
+          @let toast = selected() === 'body-toast';
           <legend>
             Opções de <code data-field="editing">{{ selected() }}</code>
             @if (!current().enabled) {
@@ -185,33 +186,35 @@ import {
                     [ngModel]="current().label"
                     (ngModelChange)="patchSelected({ label: $event })"
                 /></label>
-                <label class="demo-field"
-                  >mode
-                  <select
-                    data-field="mode"
-                    [ngModel]="current().mode"
-                    (ngModelChange)="patchSelected({ mode: $event })"
-                  >
-                    @for (m of modes; track m) {
-                      <option
-                        [value]="m"
-                        [disabled]="
-                          (m === 'inline' && isBody(selected())) ||
-                          (selected() === 'body-dialog' && !!m && !isDialog(m))
-                        "
-                      >
-                        {{
-                          m ||
-                            (selected() === 'body-dialog'
-                              ? '(padrão: dialog)'
-                              : isBody(selected())
-                                ? '(padrão: overlay)'
-                                : '(padrão: inline)')
-                        }}
-                      </option>
-                    }
-                  </select>
-                </label>
+                @if (!toast) {
+                  <label class="demo-field"
+                    >mode
+                    <select
+                      data-field="mode"
+                      [ngModel]="current().mode"
+                      (ngModelChange)="patchSelected({ mode: $event })"
+                    >
+                      @for (m of modes; track m) {
+                        <option
+                          [value]="m"
+                          [disabled]="
+                            (m === 'inline' && isBody(selected())) ||
+                            (selected() === 'body-dialog' && !!m && !isDialog(m))
+                          "
+                        >
+                          {{
+                            m ||
+                              (selected() === 'body-dialog'
+                                ? '(padrão: dialog)'
+                                : isBody(selected())
+                                  ? '(padrão: overlay)'
+                                  : '(padrão: inline)')
+                          }}
+                        </option>
+                      }
+                    </select>
+                  </label>
+                }
                 @if (!isBody(selected()) && !isDialog(current().mode, selected())) {
                   <label class="demo-field"
                     >side
@@ -231,16 +234,18 @@ import {
             <details open>
               <summary>Posição e tamanho</summary>
               <div class="pg-fields">
-                @if (isDialog(current().mode, selected())) {
-                  <label class="demo-check">
-                    <input
-                      type="checkbox"
-                      data-field="positionViewport"
-                      [ngModel]="current().position.viewport ?? true"
-                      (ngModelChange)="patchPosition({ viewport: $event })"
-                    />
-                    position.viewport
-                  </label>
+                @if (isDialog(current().mode, selected()) || toast) {
+                  @if (!toast) {
+                    <label class="demo-check">
+                      <input
+                        type="checkbox"
+                        data-field="positionViewport"
+                        [ngModel]="current().position.viewport ?? true"
+                        (ngModelChange)="patchPosition({ viewport: $event })"
+                      />
+                      position.viewport
+                    </label>
+                  }
                   <label class="demo-field"
                     >position.horizontal
                     <select
@@ -248,7 +253,7 @@ import {
                       [ngModel]="current().position.horizontal ?? ''"
                       (ngModelChange)="patchPosition({ horizontal: $event || undefined })"
                     >
-                      <option value="">(padrão: center)</option>
+                      <option value="">(padrão: {{ toast ? 'right' : 'center' }})</option>
                       <option value="left">left</option>
                       <option value="center">center</option>
                       <option value="right">right</option>
@@ -261,7 +266,7 @@ import {
                       [ngModel]="current().position.vertical ?? ''"
                       (ngModelChange)="patchPosition({ vertical: $event || undefined })"
                     >
-                      <option value="">(padrão: center)</option>
+                      <option value="">(padrão: {{ toast ? 'bottom' : 'center' }})</option>
                       <option value="top">top</option>
                       <option value="center">center</option>
                       <option value="bottom">bottom</option>
@@ -293,15 +298,17 @@ import {
                     (ngModelChange)="patchSelected({ size: $event })"
                 /></label>
                 @for (field of containerTextFields; track field.key) {
-                  <label
-                    >{{ field.label }}
-                    <input
-                      [attr.data-field]="field.key"
-                      [placeholder]="field.placeholder"
-                      [ngModel]="current()[field.key]"
-                      (ngModelChange)="patchContainerField(field.key, $event)"
-                    />
-                  </label>
+                  @if (!toast || field.key !== 'snapPoints') {
+                    <label
+                      >{{ field.label }}
+                      <input
+                        [attr.data-field]="field.key"
+                        [placeholder]="field.placeholder"
+                        [ngModel]="current()[field.key]"
+                        (ngModelChange)="patchContainerField(field.key, $event)"
+                      />
+                    </label>
+                  }
                 }
               </div>
             </details>
@@ -309,49 +316,53 @@ import {
               <summary>Painéis e abas</summary>
               <div class="pg-fields">
                 @for (field of containerFlags; track field.key) {
+                  @if (!toast || field.key === 'useDefaultPreset') {
+                    <label class="demo-check">
+                      <input
+                        type="checkbox"
+                        [attr.data-field]="field.key"
+                        [ngModel]="current()[field.key]"
+                        (ngModelChange)="patchContainerField(field.key, $event)"
+                      />
+                      {{ field.label }}
+                    </label>
+                  }
+                }
+                @if (!toast) {
                   <label class="demo-check">
                     <input
                       type="checkbox"
-                      [attr.data-field]="field.key"
-                      [ngModel]="current()[field.key]"
-                      (ngModelChange)="patchContainerField(field.key, $event)"
+                      data-field="tabsEnabled"
+                      [ngModel]="
+                        current().tabsEnabled ??
+                        (current().mode === 'dialogo-demo' || !isDialog(current().mode, selected()))
+                      "
+                      (ngModelChange)="patchSelected({ tabsEnabled: $event })"
                     />
-                    {{ field.label }}
+                    tabs.enabled
+                  </label>
+                  <label class="demo-check">
+                    <input
+                      type="checkbox"
+                      data-field="tabsShowWhenMultiple"
+                      [ngModel]="current().showWhenMultiple ?? false"
+                      (ngModelChange)="patchSelected({ showWhenMultiple: $event })"
+                    />
+                    tabs.showWhenMultiple
+                  </label>
+                  <label class="demo-check">
+                    <input
+                      type="checkbox"
+                      data-field="stackEnabled"
+                      [ngModel]="
+                        current().stackEnabled ??
+                        (current().mode !== 'dialogo-demo' && isDialog(current().mode, selected()))
+                      "
+                      (ngModelChange)="patchSelected({ stackEnabled: $event })"
+                    />
+                    stack.enabled
                   </label>
                 }
-                <label class="demo-check">
-                  <input
-                    type="checkbox"
-                    data-field="tabsEnabled"
-                    [ngModel]="
-                      current().tabsEnabled ??
-                      (current().mode === 'dialogo-demo' || !isDialog(current().mode, selected()))
-                    "
-                    (ngModelChange)="patchSelected({ tabsEnabled: $event })"
-                  />
-                  tabs.enabled
-                </label>
-                <label class="demo-check">
-                  <input
-                    type="checkbox"
-                    data-field="tabsShowWhenMultiple"
-                    [ngModel]="current().showWhenMultiple ?? false"
-                    (ngModelChange)="patchSelected({ showWhenMultiple: $event })"
-                  />
-                  tabs.showWhenMultiple
-                </label>
-                <label class="demo-check">
-                  <input
-                    type="checkbox"
-                    data-field="stackEnabled"
-                    [ngModel]="
-                      current().stackEnabled ??
-                      (current().mode !== 'dialogo-demo' && isDialog(current().mode, selected()))
-                    "
-                    (ngModelChange)="patchSelected({ stackEnabled: $event })"
-                  />
-                  stack.enabled
-                </label>
                 <label class="demo-field"
                   >stack.max
                   <input
@@ -362,64 +373,67 @@ import {
                     (ngModelChange)="patchSelected({ stackMax: $event ? +$event : null })"
                   />
                 </label>
-                <label class="demo-field"
-                  >openPreference
-                  <select
-                    data-field="openPreference"
-                    [ngModel]="current().openPreference"
-                    (ngModelChange)="patchSelected({ openPreference: $event })"
+                @if (!toast) {
+                  <label class="demo-field"
+                    >openPreference
+                    <select
+                      data-field="openPreference"
+                      [ngModel]="current().openPreference"
+                      (ngModelChange)="patchSelected({ openPreference: $event })"
+                    >
+                      <option value="">Padrão do modo</option>
+                      <option value="tab">tab</option>
+                      <option value="painel">painel</option>
+                    </select>
+                  </label>
+                  <label class="demo-field"
+                    >tabs.max
+                    <input
+                      type="number"
+                      min="1"
+                      data-field="maxTabs"
+                      [ngModel]="current().maxTabs"
+                      (ngModelChange)="patchSelected({ maxTabs: $event ? +$event : null })"
+                  /></label>
+                  <label class="demo-field"
+                    >tabs.onFull
+                    <select
+                      data-field="onFull"
+                      [ngModel]="current().onFull"
+                      (ngModelChange)="patchSelected({ onFull: $event })"
+                    >
+                      <option value="">(padrão do modo)</option>
+                      @for (o of onFull; track o) {
+                        <option [value]="o">{{ o }}</option>
+                      }
+                    </select>
+                  </label>
+                  <label class="demo-field"
+                    >tabs.onReject
+                    <select
+                      data-field="onReject"
+                      [ngModel]="current().onReject"
+                      (ngModelChange)="patchSelected({ onReject: $event })"
+                    >
+                      <option value="">(padrão do modo)</option>
+                      @for (o of onReject; track o) {
+                        <option [value]="o">{{ o }}</option>
+                      }
+                    </select>
+                  </label>
+                  <label class="demo-check"
+                    ><input
+                      type="checkbox"
+                      data-field="closeWhenEmpty"
+                      [ngModel]="
+                        current().closeWhenEmpty ??
+                        closeWhenEmptyDefault(selected(), current().mode)
+                      "
+                      (ngModelChange)="patchSelected({ closeWhenEmpty: $event })"
+                    />
+                    closeWhenEmpty</label
                   >
-                    <option value="">Padrão do modo</option>
-                    <option value="tab">tab</option>
-                    <option value="painel">painel</option>
-                  </select>
-                </label>
-                <label class="demo-field"
-                  >tabs.max
-                  <input
-                    type="number"
-                    min="1"
-                    data-field="maxTabs"
-                    [ngModel]="current().maxTabs"
-                    (ngModelChange)="patchSelected({ maxTabs: $event ? +$event : null })"
-                /></label>
-                <label class="demo-field"
-                  >tabs.onFull
-                  <select
-                    data-field="onFull"
-                    [ngModel]="current().onFull"
-                    (ngModelChange)="patchSelected({ onFull: $event })"
-                  >
-                    <option value="">(padrão do modo)</option>
-                    @for (o of onFull; track o) {
-                      <option [value]="o">{{ o }}</option>
-                    }
-                  </select>
-                </label>
-                <label class="demo-field"
-                  >tabs.onReject
-                  <select
-                    data-field="onReject"
-                    [ngModel]="current().onReject"
-                    (ngModelChange)="patchSelected({ onReject: $event })"
-                  >
-                    <option value="">(padrão do modo)</option>
-                    @for (o of onReject; track o) {
-                      <option [value]="o">{{ o }}</option>
-                    }
-                  </select>
-                </label>
-                <label class="demo-check"
-                  ><input
-                    type="checkbox"
-                    data-field="closeWhenEmpty"
-                    [ngModel]="
-                      current().closeWhenEmpty ?? closeWhenEmptyDefault(selected(), current().mode)
-                    "
-                    (ngModelChange)="patchSelected({ closeWhenEmpty: $event })"
-                  />
-                  closeWhenEmpty</label
-                >
+                }
               </div>
             </details>
             <details open>
@@ -823,7 +837,7 @@ import {
               </div>
             </details>
             <details open>
-              <summary>Backdrop e aparência</summary>
+              <summary>{{ toast ? 'Aparência' : 'Backdrop e aparência' }}</summary>
               <div class="pg-fields">
                 <label class="demo-field"
                   >panelClass
@@ -833,178 +847,182 @@ import {
                     [ngModel]="current().panelClass"
                     (ngModelChange)="patchSelected({ panelClass: $event })"
                 /></label>
-                <label class="demo-field">
-                  backdrop
-                  <select
-                    data-field="backdrop"
-                    [ngModel]="backdropSetting()"
-                    (ngModelChange)="setBackdrop($event)"
-                  >
-                    <option value="inherit">Padrão do modo</option>
-                    <option value="off">Desativado</option>
-                    <option value="custom">Configurar</option>
-                  </select>
-                </label>
-                @if (backdropSetting() === 'custom') {
-                  @let blur = backdropOptions().blur;
-                  @for (field of backdropFields; track field) {
+                @if (!toast) {
+                  <label class="demo-field">
+                    backdrop
+                    <select
+                      data-field="backdrop"
+                      [ngModel]="backdropSetting()"
+                      (ngModelChange)="setBackdrop($event)"
+                    >
+                      <option value="inherit">Padrão do modo</option>
+                      <option value="off">Desativado</option>
+                      <option value="custom">Configurar</option>
+                    </select>
+                  </label>
+                  @if (backdropSetting() === 'custom') {
+                    @let blur = backdropOptions().blur;
+                    @for (field of backdropFields; track field) {
+                      <label class="demo-field">
+                        backdrop.{{ field }}
+                        <select
+                          [attr.data-field]="'backdrop-' + field"
+                          [ngModel]="
+                            backdropOptions()[field] === undefined
+                              ? ''
+                              : backdropOptions()[field]
+                                ? 'true'
+                                : 'false'
+                          "
+                          (ngModelChange)="
+                            patchBackdrop(field, $event === '' ? undefined : $event === 'true')
+                          "
+                        >
+                          <option value="">Padrão</option>
+                          <option value="true">Sim</option>
+                          <option value="false">Não</option>
+                        </select>
+                      </label>
+                    }
                     <label class="demo-field">
-                      backdrop.{{ field }}
+                      Cor do backdrop
+                      <input
+                        data-field="backdrop-color"
+                        placeholder="ex.: var(--dialog-backdrop-color, #000)"
+                        [ngModel]="backdropOptions().color ?? ''"
+                        (ngModelChange)="patchBackdrop('color', $event.trim() ? $event : undefined)"
+                      />
+                    </label>
+                    <label class="demo-field">
+                      Opacidade da cor (0–1)
+                      <input
+                        type="number"
+                        data-field="backdrop-opacity"
+                        min="0"
+                        max="1"
+                        step="any"
+                        [ngModel]="backdropOptions().opacity ?? null"
+                        (ngModelChange)="patchBackdrop('opacity', number($event) ?? undefined)"
+                      />
+                    </label>
+                    <label class="demo-field">
+                      backdrop.blur
                       <select
-                        [attr.data-field]="'backdrop-' + field"
-                        [ngModel]="
-                          backdropOptions()[field] === undefined
-                            ? ''
-                            : backdropOptions()[field]
-                              ? 'true'
-                              : 'false'
-                        "
+                        data-field="backdrop-blur"
+                        [ngModel]="blur === undefined ? '' : blur === false ? 'off' : 'on'"
                         (ngModelChange)="
-                          patchBackdrop(field, $event === '' ? undefined : $event === 'true')
+                          patchBackdrop('blur', $event === '' ? undefined : $event === 'on')
                         "
                       >
                         <option value="">Padrão</option>
-                        <option value="true">Sim</option>
-                        <option value="false">Não</option>
+                        <option value="on">Ativado</option>
+                        <option value="off">Desativado</option>
+                      </select>
+                    </label>
+                    @if (blur !== undefined && blur !== false) {
+                      <label class="demo-field">
+                        Raio do desfoque (px)
+                        <input
+                          type="number"
+                          data-field="backdrop-blur-radius"
+                          min="0"
+                          step="any"
+                          placeholder="4"
+                          [ngModel]="blur === true ? null : blur"
+                          (ngModelChange)="patchBackdrop('blur', number($event) ?? true)"
+                        />
+                      </label>
+                    }
+                  }
+                  <label class="demo-field">
+                    scrollLock
+                    <select
+                      data-field="scrollLock"
+                      [ngModel]="
+                        current().scrollLock === false ? 'off' : (current().scrollLock ?? '')
+                      "
+                      (ngModelChange)="
+                        patchSelected({
+                          scrollLock: $event === '' ? undefined : $event === 'off' ? false : $event,
+                        })
+                      "
+                    >
+                      <option value="">Padrão do modo</option>
+                      <option value="off">Desativado</option>
+                      <option value="parent" [disabled]="isBody(selected())">
+                        Ancestral rolável
+                      </option>
+                      <option value="window">Janela</option>
+                    </select>
+                  </label>
+                }
+              </div>
+            </details>
+            @if (!toast) {
+              <details open>
+                <summary>Tela cheia e zonas de soltura</summary>
+                <div class="pg-fields">
+                  <label class="demo-check"
+                    ><input
+                      type="checkbox"
+                      data-field="expand"
+                      [ngModel]="current().expand"
+                      (ngModelChange)="patchSelected({ expand: $event })"
+                    />
+                    expand (tela cheia)</label
+                  >
+                  @if (current().expand) {
+                    <label class="demo-field"
+                      >expand.maxWidth
+                      <input
+                        data-field="expandMaxWidth"
+                        placeholder="ex.: 800 ou 60vw"
+                        [ngModel]="current().expandMaxWidth"
+                        (ngModelChange)="patchSelected({ expandMaxWidth: $event })"
+                    /></label>
+                    <label class="demo-field"
+                      >expand.margin
+                      <input
+                        type="number"
+                        min="0"
+                        data-field="expandMargin"
+                        [ngModel]="current().expandMargin"
+                        (ngModelChange)="patchSelected({ expandMargin: +$event || 0 })"
+                    /></label>
+                    <label class="demo-field"
+                      >expand.align
+                      <select
+                        data-field="expandAlign"
+                        [ngModel]="current().expandAlign"
+                        (ngModelChange)="patchSelected({ expandAlign: $event })"
+                      >
+                        <option value="center">center</option>
+                        <option value="start">start</option>
+                        <option value="end">end</option>
                       </select>
                     </label>
                   }
-                  <label class="demo-field">
-                    Cor do backdrop
-                    <input
-                      data-field="backdrop-color"
-                      placeholder="ex.: var(--dialog-backdrop-color, #000)"
-                      [ngModel]="backdropOptions().color ?? ''"
-                      (ngModelChange)="patchBackdrop('color', $event.trim() ? $event : undefined)"
-                    />
-                  </label>
-                  <label class="demo-field">
-                    Opacidade da cor (0–1)
+                  <label class="demo-field"
+                    >closedDropZone.width
                     <input
                       type="number"
-                      data-field="backdrop-opacity"
-                      min="0"
-                      max="1"
-                      step="any"
-                      [ngModel]="backdropOptions().opacity ?? null"
-                      (ngModelChange)="patchBackdrop('opacity', number($event) ?? undefined)"
-                    />
-                  </label>
-                  <label class="demo-field">
-                    backdrop.blur
-                    <select
-                      data-field="backdrop-blur"
-                      [ngModel]="blur === undefined ? '' : blur === false ? 'off' : 'on'"
-                      (ngModelChange)="
-                        patchBackdrop('blur', $event === '' ? undefined : $event === 'on')
-                      "
-                    >
-                      <option value="">Padrão</option>
-                      <option value="on">Ativado</option>
-                      <option value="off">Desativado</option>
-                    </select>
-                  </label>
-                  @if (blur !== undefined && blur !== false) {
-                    <label class="demo-field">
-                      Raio do desfoque (px)
-                      <input
-                        type="number"
-                        data-field="backdrop-blur-radius"
-                        min="0"
-                        step="any"
-                        placeholder="4"
-                        [ngModel]="blur === true ? null : blur"
-                        (ngModelChange)="patchBackdrop('blur', number($event) ?? true)"
-                      />
-                    </label>
-                  }
-                }
-                <label class="demo-field">
-                  scrollLock
-                  <select
-                    data-field="scrollLock"
-                    [ngModel]="
-                      current().scrollLock === false ? 'off' : (current().scrollLock ?? '')
-                    "
-                    (ngModelChange)="
-                      patchSelected({
-                        scrollLock: $event === '' ? undefined : $event === 'off' ? false : $event,
-                      })
-                    "
-                  >
-                    <option value="">Padrão do modo</option>
-                    <option value="off">Desativado</option>
-                    <option value="parent" [disabled]="isBody(selected())">
-                      Ancestral rolável
-                    </option>
-                    <option value="window">Janela</option>
-                  </select>
-                </label>
-              </div>
-            </details>
-            <details open>
-              <summary>Tela cheia e zonas de soltura</summary>
-              <div class="pg-fields">
-                <label class="demo-check"
-                  ><input
-                    type="checkbox"
-                    data-field="expand"
-                    [ngModel]="current().expand"
-                    (ngModelChange)="patchSelected({ expand: $event })"
-                  />
-                  expand (tela cheia)</label
-                >
-                @if (current().expand) {
-                  <label class="demo-field"
-                    >expand.maxWidth
-                    <input
-                      data-field="expandMaxWidth"
-                      placeholder="ex.: 800 ou 60vw"
-                      [ngModel]="current().expandMaxWidth"
-                      (ngModelChange)="patchSelected({ expandMaxWidth: $event })"
+                      min="1"
+                      data-field="dropZoneWidth"
+                      [ngModel]="current().dropZoneWidth"
+                      (ngModelChange)="patchSelected({ dropZoneWidth: $event ? +$event : null })"
                   /></label>
                   <label class="demo-field"
-                    >expand.margin
+                    >closedDropZone.height
                     <input
                       type="number"
-                      min="0"
-                      data-field="expandMargin"
-                      [ngModel]="current().expandMargin"
-                      (ngModelChange)="patchSelected({ expandMargin: +$event || 0 })"
+                      min="1"
+                      data-field="dropZoneHeight"
+                      [ngModel]="current().dropZoneHeight"
+                      (ngModelChange)="patchSelected({ dropZoneHeight: $event ? +$event : null })"
                   /></label>
-                  <label class="demo-field"
-                    >expand.align
-                    <select
-                      data-field="expandAlign"
-                      [ngModel]="current().expandAlign"
-                      (ngModelChange)="patchSelected({ expandAlign: $event })"
-                    >
-                      <option value="center">center</option>
-                      <option value="start">start</option>
-                      <option value="end">end</option>
-                    </select>
-                  </label>
-                }
-                <label class="demo-field"
-                  >closedDropZone.width
-                  <input
-                    type="number"
-                    min="1"
-                    data-field="dropZoneWidth"
-                    [ngModel]="current().dropZoneWidth"
-                    (ngModelChange)="patchSelected({ dropZoneWidth: $event ? +$event : null })"
-                /></label>
-                <label class="demo-field"
-                  >closedDropZone.height
-                  <input
-                    type="number"
-                    min="1"
-                    data-field="dropZoneHeight"
-                    [ngModel]="current().dropZoneHeight"
-                    (ngModelChange)="patchSelected({ dropZoneHeight: $event ? +$event : null })"
-                /></label>
-              </div>
-            </details>
+                </div>
+              </details>
+            }
           </div>
         </fieldset>
 
@@ -1014,11 +1032,11 @@ import {
             >openMode
             <select
               data-field="openMode"
-              [ngModel]="state().open.openMode"
+              [ngModel]="openMode()"
               (ngModelChange)="patchOpen({ openMode: $event })"
             >
               <option value="auto">auto</option>
-              <option value="tab">tab</option>
+              <option value="tab" [disabled]="openingToast()">tab</option>
               <option value="painel">painel</option>
             </select>
           </label>
@@ -1426,7 +1444,13 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
   readonly state = signal<PlaygroundState>(initialState());
   readonly selected = signal<ContainerKey>('esquerdo');
   readonly current = computed(() => this.state().containers[this.selected()]);
-  readonly code = computed(() => playgroundCode(this.state()));
+  readonly code = computed(() => playgroundCode(this.state(), this.effectiveDefault()));
+  protected readonly openingToast = computed(
+    () => (this.state().open.target || this.effectiveDefault()) === 'body-toast',
+  );
+  protected readonly openMode = computed(
+    () => openOptions(this.state(), this.effectiveDefault()).openMode ?? 'auto',
+  );
   readonly error = signal('');
   readonly created = signal<SplitWindowRef | null>(null);
   readonly createdOpen = signal(false);
@@ -1636,7 +1660,7 @@ export default class PlaygroundPage implements AfterViewInit, OnDestroy {
     const state = this.state();
     const origin = state.open.target || this.registry.getDefaultContainer();
     return {
-      ...openOptions(state),
+      ...openOptions(state, this.registry.getDefaultContainer()),
       ...(state.open.confirmClose ? { canClose: () => confirm('Fechar esta aba?') } : {}),
       ...(state.open.lockToContainer
         ? {

@@ -2,6 +2,10 @@
 
 Os pacotes `@split-window/core`, `@split-window/css-animation`, `@split-window/keyframes-animation` e `@split-window/angular` saem juntos, com a mesma versão (semver em lockstep).
 
+## 0.13.0 — 2027-01-02
+
+- O modo `toast` registra `body-toast` com nove posições de viewport, pilha de Painéis independentes e acesso pelas referências existentes de Content.
+
 ## 0.12.0 — 2027-01-01
 
 - Novos presets `shake`, `slideFade` e `scaleFade` com opções para as fases de entrada, saída e atenção. O Playground oferece os três nos motores CSS e Keyframes.

@@ -243,6 +243,16 @@ export class SplitWindowManager<
     for (;;) {
       tried.push(key);
       const container = this.registry.assertExists(key);
+      if (key === 'body-toast') {
+        if (explicit)
+          throw new SplitInvalidOptionError('panelKey', options.panelKey, 'ausente para toast');
+        if (options.openMode === 'tab')
+          throw new SplitInvalidOptionError(
+            'openMode',
+            options.openMode,
+            'auto | painel para toast',
+          );
+      }
       const panelContext = this.panelContext(container, incoming);
       const candidates = explicit
         ? [explicit]

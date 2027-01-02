@@ -41,7 +41,7 @@ import { slideComGiroOnAttentionAnim } from '../shared/attention-slide';
 import { popPhaseAnim } from '../shared/pop-preset';
 import { Code, literal } from '../shared/example-code';
 
-/** Containers of the playground: three of the page, the four body sides and the body dialog. */
+/** Containers of the playground: three of the page, four body sides, dialog and toast. */
 export const CUSTOM_KEYS = ['esquerdo', 'direito', 'inferior'] as const;
 export const BODY_KEYS = [
   'body-left',
@@ -49,6 +49,7 @@ export const BODY_KEYS = [
   'body-top',
   'body-bottom',
   'body-dialog',
+  'body-toast',
 ] as const;
 export const CONTAINER_KEYS = [...CUSTOM_KEYS, ...BODY_KEYS] as const;
 
@@ -242,6 +243,7 @@ export function phasePreset(key: ContainerKey, container: ContainerConfig, phase
     return { show: 'scale', hide: 'fade', attention: 'pulse' }[phase] as Preset;
   if (phase === 'attention') return 'pulse';
   if (mode === 'drawer') return 'slide';
+  if (key === 'body-toast') return 'fade';
   const kind = isBody(key) ? 'body' : 'custom';
   const layout =
     key === 'body-dialog' ? 'dialog' : mode || (kind === 'body' ? 'overlay' : 'inline');
@@ -352,6 +354,7 @@ export function initialState(): PlaygroundState {
       'body-top': container(),
       'body-bottom': container(),
       'body-dialog': container({ enabled: true }),
+      'body-toast': container(),
     },
     defaultKey: '',
     open: {
@@ -624,7 +627,7 @@ export function containerOptions(
   if (!isBody(key) && !isDialog(c.mode) && c.side !== 'right') o.side = c.side;
   if (c.size) o.size = c.size;
   if (c.closeWhenEmpty !== null) o.closeWhenEmpty = c.closeWhenEmpty;
-  if (isDialog(c.mode, key) || c.dialogChoice) {
+  if (isDialog(c.mode, key) || key === 'body-toast' || c.dialogChoice) {
     const position = Object.fromEntries(
       Object.entries(c.position).filter(([, value]) => value !== '' && value !== undefined),
     );
@@ -669,11 +672,16 @@ export function bodyConfig(s: PlaygroundState, asCode = false): SplitBodyContain
 }
 
 /** Options of the next `open()`, without the functions. */
-export function openOptions(s: PlaygroundState): SplitWindowOptions {
+export function openOptions(
+  s: PlaygroundState,
+  defaultKey: string | null = s.defaultKey,
+): SplitWindowOptions {
   const o = s.open;
+  const target = o.target || defaultKey;
   const options: SplitWindowOptions = {};
   if (o.target) options.containerKey = o.target;
-  if (o.openMode !== 'auto') options.openMode = o.openMode;
+  if (o.openMode !== 'auto' && (target !== 'body-toast' || o.openMode !== 'tab'))
+    options.openMode = o.openMode;
   if (o.title) options.title = o.title;
   if (o.groupKey) options.groupKey = o.groupKey;
   if (!o.activate) options.activate = false;
@@ -736,7 +744,7 @@ function slideComGiroOnAttentionAnim({
 }`;
 
 /** Code equivalent to the playground state, ready to copy. */
-export function playgroundCode(s: PlaygroundState): string {
+export function playgroundCode(s: PlaygroundState, defaultKey?: string | null): string {
   const lines: string[] = [
     '// app.config.ts of the demo (global options are set at startup)',
     'provideSplitWindows({',
@@ -773,7 +781,7 @@ export function playgroundCode(s: PlaygroundState): string {
       ? `registry.setDefaultContainer('${s.defaultKey}');`
       : '// no explicit default: the first configured container is the default',
   );
-  const entries = Object.entries(openOptions(s)).map(
+  const entries = Object.entries(openOptions(s, defaultKey)).map(
     ([key, value]) => `${key}: ${literal(value, '  ')}`,
   );
   if (s.open.confirmClose) entries.push(`canClose: () => confirm('Fechar esta aba?')`);
@@ -890,6 +898,16 @@ export const PLAYGROUND_SCENARIOS: readonly {
       showWhenMultiple: true,
       maxTabs: 3,
       openPreference: 'painel',
+    },
+  },
+  {
+    id: 'pilha-toast',
+    title: 'Pilha de toasts no centro',
+    target: 'body-toast',
+    config: {
+      position: { horizontal: 'center', vertical: 'center', margin: 16 },
+      stackMax: 4,
+      animation: true,
     },
   },
   {

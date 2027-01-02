@@ -14,6 +14,7 @@ import {
 import { TestBed } from '@angular/core/testing';
 import {
   SplitActiveWindow,
+  SplitAppearanceRegistry,
   SplitContainerRegistry,
   SplitInvalidOptionError,
   OverlaySplitContainerMode,
@@ -29,9 +30,10 @@ import {
   type SplitContent,
   type SplitWindowOptions,
   type SplitContainerTransitionEvent,
+  type SplitModeContext,
   type SplitWindowAngularConfig,
 } from '../public-api';
-import { SplitAnimationEngine } from '@split-window/core';
+import { SplitAnimationEngine, SplitContainerMode } from '@split-window/core';
 import { withPresets } from '@split-window/core/animations/presets';
 import { fadeAnim, fadeOnShowAnim } from '@split-window/core/animations/fade';
 import { slideAnim, slideOnHideAnim } from '@split-window/core/animations/slide';
@@ -62,6 +64,10 @@ class TokenMode extends PushSplitContainerMode {
   override settings() {
     return { panelClass: this.cls, size: '123px' };
   }
+}
+
+class CustomToastMode extends SplitContainerMode {
+  readonly layout = 'toast' as const;
 }
 
 class MyCssEngine extends CssSplitAnimationEngine {
@@ -272,6 +278,160 @@ describe('modes and animations', () => {
       expect(outer.style.overflowY).toBe('auto');
       registry.unregisterContainer('b');
       expect(scrollingElement().style.overflowY).toBe('');
+    });
+  });
+
+  describe('toasts', () => {
+    const stack = () => document.querySelector<HTMLElement>('[data-split-part="toast-stack"]')!;
+    const order = () =>
+      Array.from(stack().querySelectorAll('split-container'), (item) =>
+        item.getAttribute('data-panel-key'),
+      );
+
+    it('uses bottom ordering when a custom toast mode supplies no position', () => {
+      registry.useBodyContainers({ toast: { mode: CustomToastMode } });
+      const older = manager.open(Tab, { containerKey: 'body-toast' });
+      const newer = manager.open(Tab, { containerKey: 'body-toast' });
+      tick();
+      expect(stack().dataset['placement']).toBe('bottom-right');
+      expect(order()).toEqual([older.panelKey, newer.panelKey]);
+    });
+
+    it('applies the layer tokens from the Container and application appearance', () => {
+      const appearances = TestBed.inject(SplitAppearanceRegistry);
+      appearances.set('application', { variables: { '--split-toast-gap': '12px' } });
+      const container = { containerKey: 'body-toast' };
+      appearances.set(container, {
+        variables: { '--split-toast-gap': '20px', '--split-toast-z-index': '1150' },
+      });
+      registry.useBodyContainers({ toast: true });
+      manager.open(Tab, container);
+      tick();
+      const layer = stack().parentElement!;
+      expect(layer.style.getPropertyValue('--split-toast-gap')).toBe('20px');
+      expect(layer.style.getPropertyValue('--split-toast-z-index')).toBe('1150');
+
+      appearances.set(container);
+      tick();
+      expect(layer.style.getPropertyValue('--split-toast-gap')).toBe('12px');
+      expect(layer.style.getPropertyValue('--split-toast-z-index')).toBe('');
+    });
+
+    it('measures the opening frame after rendering the toast content', async () => {
+      let height = 0;
+      class MeasuredToast extends CustomToastMode {
+        override open({ elements }: SplitModeContext): void {
+          const shell = elements.shell;
+          shell.getBoundingClientRect = () => {
+            const content = shell.querySelector('.split-tab-panel:not([hidden]) .tab-content');
+            return new DOMRect(0, 0, 300, content ? 90 : 22);
+          };
+        }
+      }
+      registry.useBodyContainers({
+        toast: {
+          mode: MeasuredToast,
+          animationEngine: (context) => {
+            height = context.to.rect.height;
+          },
+        },
+      });
+      manager.open(Tab, { containerKey: 'body-toast' });
+      await settle();
+      expect(height).toBe(90);
+
+      height = 0;
+      const cancelled = manager.open(Tab, { containerKey: 'body-toast' });
+      await cancelled.dismiss();
+      expect(height).toBe(0);
+    });
+
+    it('announces the current toast when another was removed before its announcement', async () => {
+      registry.useBodyContainers({ toast: true, dialog: true });
+      manager.open(Tab, { containerKey: 'body-toast', title: 'Removido' });
+      registry.useBodyContainers({ dialog: true });
+      const dialog = manager.open(Tab, { containerKey: 'body-dialog' });
+      registry.useBodyContainers({ toast: true, dialog: true });
+      manager.open(Tab, { containerKey: 'body-toast', title: 'Atual' });
+      const modal = shell(dialog.panelKey!);
+      await expect
+        .poll(() => modal.querySelector('[aria-live="polite"]')?.textContent)
+        .toBe('Atual');
+    });
+
+    it('keeps the opening order when a pending animation overlaps a position change', async () => {
+      registry.useBodyContainers({ toast: { position: { vertical: 'top' } } });
+      const older = manager.open(Tab, { containerKey: 'body-toast' });
+      registry.useBodyContainers({ toast: { position: { vertical: 'top' }, animation: 'fade' } });
+      const newer = manager.open(Tab, { containerKey: 'body-toast' });
+      registry.useBodyContainers({ toast: { position: { vertical: 'bottom' } } });
+      await settle();
+      tick();
+      expect(order()).toEqual([older.panelKey, newer.panelKey]);
+    });
+
+    it('stacks in DOM order at the configured position and repositions the existing panels', async () => {
+      registry.useBodyContainers({ toast: { position: { vertical: 'top', horizontal: 'left' } } });
+      const first = manager.open(Tab, { containerKey: 'body-toast' });
+      const second = manager.open(Tab, { containerKey: 'body-toast' });
+      const third = manager.open(Tab, { containerKey: 'body-toast' });
+      tick();
+      const firstShell = shell(first.panelKey!);
+      expect(stack().dataset['placement']).toBe('top-left');
+      expect(order()).toEqual([third.panelKey, second.panelKey, first.panelKey]);
+
+      await second.dismiss();
+      expect(order()).toEqual([third.panelKey, first.panelKey]);
+
+      registry.useBodyContainers({
+        toast: { position: { vertical: 'bottom', horizontal: 'center' } },
+      });
+      expect(stack().dataset['placement']).toBe('bottom-center');
+      expect(order()).toEqual([first.panelKey, third.panelKey]);
+      expect(shell(first.panelKey!)).toBe(firstShell);
+
+      registry.useBodyContainers({
+        toast: { position: { vertical: 'center', horizontal: 'center' } },
+      });
+      expect(stack().dataset['placement']).toBe('center-center');
+      expect(order()).toEqual([third.panelKey, first.panelKey]);
+    });
+
+    it('opens without stealing focus and makes toast actions inert during a modal', async () => {
+      registry.useBodyContainers({ toast: true, dialog: true });
+      const button = document.createElement('button');
+      hostEl().appendChild(button);
+      button.focus();
+      const toast = manager.open(Tab, {
+        containerKey: 'body-toast',
+        title: 'Salvo',
+        canClose: () => false,
+      });
+      tick();
+      expect(document.activeElement).toBe(button);
+      expect(stack().dataset['placement']).toBe('bottom-right');
+      const close = shell(toast.panelKey!).querySelector<HTMLButtonElement>(
+        '[data-split-part="toast-close"]',
+      )!;
+      close.click();
+      expect(toast.isOpen).toBe(true);
+
+      const dialog = manager.open(Tab, { containerKey: 'body-dialog' });
+      tick();
+      expect(stack().hasAttribute('inert')).toBe(true);
+      const modal = shell(dialog.panelKey!);
+      expect(modal.contains(document.activeElement)).toBe(true);
+      manager.open(Tab, { containerKey: 'body-toast', title: 'Novo aviso' });
+      expect(modal.querySelector('[aria-live="polite"]')).not.toBeNull();
+      await expect
+        .poll(() => modal.querySelector('[aria-live="polite"]')?.textContent)
+        .toContain('Novo aviso');
+      await dialog.dismiss();
+      expect(stack().hasAttribute('inert')).toBe(false);
+
+      toast.setCanClose(null);
+      close.click();
+      expect(toast.isOpen).toBe(false);
     });
   });
 
